@@ -93,51 +93,66 @@ def heading_text(section: Mapping) -> str:
     )
 
 
+def _assign_turns_to_items(
+    taken: Sequence[Mapping], turns: Sequence[Turn]
+) -> Dict[int, List[Turn]]:
+    """Group turns under the agenda item *active at each turn's timestamp* — the
+    taken-up item with the greatest ``t_start`` not after the turn. Independent of
+    agenda order (so an item taken out of order can't make windows overlap and
+    duplicate turns) and of ``t_end``. A turn before the first item's start (the
+    meeting's preamble) is kept under the first item rather than dropped."""
+    by_item: Dict[int, List[Turn]] = {int(s["item_index"]): [] for s in taken}
+    if not taken:
+        return by_item
+    # Items sorted by when they were actually reached.
+    chrono = sorted(taken, key=lambda s: int(s["t_start"]))
+    first_item = int(taken[0]["item_index"])
+    for turn in turns:
+        start_s = turn[0]
+        active = None
+        for sec in chrono:
+            if int(sec["t_start"]) <= start_s:
+                active = sec
+            else:
+                break
+        item = int(active["item_index"]) if active is not None else first_item
+        if turn[2]:  # non-empty body
+            by_item[item].append(turn)
+    return by_item
+
+
 def build_structured_text(
     sections: Sequence[Mapping], turns: Sequence[Turn]
-) -> Tuple[str, List[Tuple[int, int, int]], List[Tuple[int, int]]]:
-    """Build the Doc body text plus the ranges to style.
+) -> Tuple[str, List[Tuple[int, int, int]]]:
+    """Build the Doc body text plus the heading ranges to style.
 
-    Returns ``(full_text, heading_ranges, body_ranges)`` where each range is a
-    ``(start, end)`` pair of **UTF-16 offsets within** ``full_text`` (0-based); a
-    heading range additionally carries its ``item_index`` first:
-    ``(item_index, start, end)``. The caller maps an offset ``o`` to a Docs index
-    with ``1 + o`` (document body starts at index 1).
+    Returns ``(full_text, heading_ranges)`` where each heading range is
+    ``(item_index, start, end)`` with ``start``/``end`` as **UTF-16 offsets within**
+    ``full_text`` (0-based). The caller maps an offset ``o`` to a Docs index with
+    ``1 + o`` (document body starts at index 1). Headings are emitted in agenda
+    (``item_index``) order.
     """
     parts: List[str] = []
     heading_ranges: List[Tuple[int, int, int]] = []
-    body_ranges: List[Tuple[int, int]] = []
     offset = 0
 
-    def emit(text: str, *, body: bool = False, heading_item: int | None = None) -> None:
+    def emit(text: str, *, heading_item: int | None = None) -> None:
         nonlocal offset
         start = offset
         parts.append(text)
         offset += _utf16_len(text)
-        # record the line itself (exclude its trailing newline) for styling
-        line = text.rstrip("\n")
-        end = start + _utf16_len(line)
         if heading_item is not None:
+            end = start + _utf16_len(text.rstrip("\n"))
             heading_ranges.append((heading_item, start, end))
-        elif body and line:
-            body_ranges.append((start, end))
 
-    # Partition turns by consecutive agenda-item starts: an item owns every turn
-    # from its own start up to the next taken-up item's start (the last item is
-    # open-ended). This never relies on t_end, so a missing/zero t_end can't make
-    # an item "open-ended" and duplicate its turns across later items.
     taken = _taken_sections(sections)
-    starts = [int(s["t_start"]) for s in taken]
-    for i, sec in enumerate(taken):
-        t0 = starts[i]
-        next_start = starts[i + 1] if i + 1 < len(taken) else None
+    turns_by_item = _assign_turns_to_items(taken, turns)
+    for sec in taken:
         emit(heading_text(sec) + "\n", heading_item=int(sec["item_index"]))
-        for start_s, speaker, body in turns:
-            if start_s >= t0 and (next_start is None or start_s < next_start):
-                if body:
-                    emit(f"[{speaker}] ({format_hms(start_s)}) {body}\n", body=True)
+        for start_s, speaker, body in turns_by_item[int(sec["item_index"])]:
+            emit(f"[{speaker}] ({format_hms(start_s)}) {body}\n")
         emit("\n")  # blank spacer between items
-    return "".join(parts), heading_ranges, body_ranges
+    return "".join(parts), heading_ranges
 
 
 def _body_end_index(doc: Mapping) -> int:
@@ -145,12 +160,6 @@ def _body_end_index(doc: Mapping) -> int:
     ``end - 1``, which can't be deleted)."""
     content = doc.get("body", {}).get("content", [])
     return content[-1].get("endIndex", 1) if content else 1
-
-
-def _paragraph_text(paragraph: Mapping) -> str:
-    return "".join(
-        el.get("textRun", {}).get("content", "") for el in paragraph.get("elements", [])
-    )
 
 
 def structure_transcript_doc(
@@ -166,20 +175,38 @@ def structure_transcript_doc(
     the Docs API applies atomically — a failure leaves the Doc unchanged.
     """
     turns = parse_turns(transcript_text)
-    full_text, heading_ranges, body_ranges = build_structured_text(sections, turns)
+    full_text, heading_ranges = build_structured_text(sections, turns)
     if not heading_ranges:
         return {}
 
     existing = docs_service.documents().get(documentId=document_id).execute()
     end = _body_end_index(existing)
 
+    # A bounded request set regardless of transcript length: clear, insert, one
+    # blanket spacing pass over the whole body, then one heading style per agenda
+    # item (so the count scales with items, not the thousands of turns a long
+    # meeting has — which would risk the Docs batchUpdate size/count limits).
     requests: List[dict] = []
     if end > 2:  # there is body content beyond the final newline to clear
         requests.append(
             {"deleteContentRange": {"range": {"startIndex": 1, "endIndex": end - 1}}}
         )
     requests.append({"insertText": {"location": {"index": 1}, "text": full_text}})
+    requests.append(
+        {
+            "updateParagraphStyle": {
+                "range": {"startIndex": 1, "endIndex": 1 + _utf16_len(full_text)},
+                "paragraphStyle": {
+                    "spaceBelow": {"magnitude": _BODY_SPACE_BELOW_PT, "unit": "PT"},
+                    "lineSpacing": _LINE_SPACING_PCT,
+                },
+                "fields": "spaceBelow,lineSpacing",
+            }
+        }
+    )
     for _item, start, stop in heading_ranges:
+        # namedStyleType only, applied after the blanket spacing — the spacing is
+        # direct formatting and survives, so headings keep it too (harmless).
         requests.append(
             {
                 "updateParagraphStyle": {
@@ -189,38 +216,19 @@ def structure_transcript_doc(
                 }
             }
         )
-    for start, stop in body_ranges:
-        requests.append(
-            {
-                "updateParagraphStyle": {
-                    "range": {"startIndex": 1 + start, "endIndex": 1 + stop},
-                    "paragraphStyle": {
-                        "spaceBelow": {"magnitude": _BODY_SPACE_BELOW_PT, "unit": "PT"},
-                        "lineSpacing": _LINE_SPACING_PCT,
-                    },
-                    "fields": "spaceBelow,lineSpacing",
-                }
-            }
-        )
     docs_service.documents().batchUpdate(
         documentId=document_id, body={"requests": requests}
     ).execute()
 
-    # Read the generated heading ids back, matching each heading paragraph by its
-    # exact text to the agenda item that produced it.
-    text_to_item = {
-        heading_text(s): int(s["item_index"]) for s in _taken_sections(sections)
-    }
+    # Read the generated heading ids back by POSITION: the doc was just cleared and
+    # rebuilt, so its heading paragraphs are exactly the ones emitted here, in the
+    # same order as ``heading_ranges`` (agenda order). Matching by position rather
+    # than text is robust to two agenda items sharing an identical heading line.
+    ordered_items = [item for item, _s, _e in heading_ranges]
     fetched = docs_service.documents().get(documentId=document_id).execute()
-    anchors: Dict[int, str] = {}
-    for element in fetched.get("body", {}).get("content", []):
-        paragraph = element.get("paragraph")
-        if not paragraph:
-            continue
-        heading_id = paragraph.get("paragraphStyle", {}).get("headingId")
-        if not heading_id:
-            continue
-        item = text_to_item.get(_paragraph_text(paragraph).strip())
-        if item is not None:
-            anchors[item] = heading_id
-    return anchors
+    heading_ids = [
+        element["paragraph"]["paragraphStyle"]["headingId"]
+        for element in fetched.get("body", {}).get("content", [])
+        if element.get("paragraph", {}).get("paragraphStyle", {}).get("headingId")
+    ]
+    return dict(zip(ordered_items, heading_ids))

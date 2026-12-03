@@ -166,19 +166,16 @@ class Enricher(Processor):
         return raw.decode("utf-8") if isinstance(raw, bytes) else raw
 
     def _stored_transcript_anchors(self, date: str) -> Dict[int, str]:
-        """Previously captured ``{item_index: heading_id}`` from Redis, if any."""
-        pattern = self.meeting_type.transcript_anchor_key_template.format(
-            meeting_key=date, item_index="*"
+        """Previously captured ``{item_index: heading_id}`` from the per-meeting
+        anchor hash, if any."""
+        raw = r.hgetall(
+            self.meeting_type.transcript_anchor_key_template.format(meeting_key=date)
         )
         anchors: Dict[int, str] = {}
-        for key in r.scan_iter(match=pattern):
-            key_str = key.decode("utf-8") if isinstance(key, bytes) else key
-            item = int(key_str.rsplit(".", 1)[1])
-            value = r.get(key)
-            if value:
-                anchors[item] = (
-                    value.decode("utf-8") if isinstance(value, bytes) else value
-                )
+        for field, value in (raw or {}).items():
+            item = field.decode("utf-8") if isinstance(field, bytes) else field
+            heading_id = value.decode("utf-8") if isinstance(value, bytes) else value
+            anchors[int(item)] = heading_id
         return anchors
 
     def _structure_transcript_doc(
@@ -205,12 +202,14 @@ class Enricher(Processor):
         anchors = structure_transcript_doc(
             docs, match.group(1), sections, transcript_text
         )
-        for item, heading_id in anchors.items():
-            r.set(
+        if anchors:
+            # One atomic write: a partial store would leave some items anchored
+            # and gate out a re-structure, stranding the rest without links.
+            r.hset(
                 self.meeting_type.transcript_anchor_key_template.format(
-                    meeting_key=date, item_index=item
+                    meeting_key=date
                 ),
-                heading_id,
+                mapping={str(item): heading_id for item, heading_id in anchors.items()},
             )
         return anchors
 

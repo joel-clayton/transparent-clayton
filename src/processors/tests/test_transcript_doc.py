@@ -51,51 +51,62 @@ class TestParseTurns(unittest.TestCase):
 
 class TestBuildStructuredText(unittest.TestCase):
     def test_heading_per_taken_up_item_only(self):
-        _text, headings, _body = build_structured_text(
-            SECTIONS, parse_turns(TRANSCRIPT)
-        )
+        _text, headings = build_structured_text(SECTIONS, parse_turns(TRANSCRIPT))
         items = [h[0] for h in headings]
         # item 7 (not taken up) is skipped; 1, 3, 9 get headings
         self.assertEqual(items, [1, 3, 9])
 
     def test_heading_offsets_land_exactly_on_the_heading_text(self):
-        text, headings, _body = build_structured_text(SECTIONS, parse_turns(TRANSCRIPT))
+        text, headings = build_structured_text(SECTIONS, parse_turns(TRANSCRIPT))
         enc = text.encode("utf-16-le")
         for item, start, end in headings:
             seg = enc[start * 2 : end * 2].decode("utf-16-le")
             sec = next(s for s in SECTIONS if s["item_index"] == item)
             self.assertEqual(seg, heading_text(sec))
 
-    def test_body_offsets_land_on_turn_lines(self):
-        text, _headings, body = build_structured_text(SECTIONS, parse_turns(TRANSCRIPT))
-        enc = text.encode("utf-16-le")
-        rendered = [enc[s * 2 : e * 2].decode("utf-16-le") for s, e in body]
-        self.assertTrue(any("Call this meeting to order." in r for r in rendered))
-        # every body range is a single line (no embedded newline)
-        self.assertTrue(all("\n" not in r for r in rendered))
-
     def test_missing_t_end_does_not_duplicate_turns(self):
-        # Grouping uses the next item's start, not t_end, so an item with no t_end
-        # does not become open-ended and swallow later items' turns.
+        # Grouping uses the item active at each turn's timestamp, not t_end, so a
+        # section with no t_end cannot swallow later items' turns.
         sections = [
             {"item_index": 1, "agenda_item": "A", "summary": "x", "t_start": 0},
             {"item_index": 2, "agenda_item": "B", "summary": "x", "t_start": 100},
         ]
         turns = [(50, "S", "early"), (150, "S", "late")]
-        text, _h, _b = build_structured_text(sections, turns)
+        text, _h = build_structured_text(sections, turns)
         self.assertEqual(text.count("early"), 1)
         self.assertEqual(text.count("late"), 1)
-        # early (50) under item 1 [0,100); late (150) under the open-ended item 2
         self.assertLess(text.index("A"), text.index("early"))
         self.assertLess(text.index("early"), text.index("B"))
         self.assertLess(text.index("B"), text.index("late"))
 
+    def test_out_of_order_items_do_not_duplicate_turns(self):
+        # Agenda order (item_index) != chronological order: item 9 was taken before
+        # item 7. A turn must land under exactly one item (the one active then).
+        sections = [
+            {"item_index": 1, "agenda_item": "A", "summary": "x", "t_start": 0},
+            {"item_index": 7, "agenda_item": "G", "summary": "x", "t_start": 200},
+            {"item_index": 9, "agenda_item": "Z", "summary": "x", "t_start": 100},
+        ]
+        turns = [(150, "S", "midturn")]  # falls in item 9's active window (100..200)
+        text, _h = build_structured_text(sections, turns)
+        self.assertEqual(text.count("midturn"), 1)  # not duplicated across items
+        # headings are in agenda order (1, 7, 9); the turn sits under item 9 (Z)
+        self.assertLess(text.index("G"), text.index("Z"))
+        self.assertLess(text.index("Z"), text.index("midturn"))
+
+    def test_preamble_before_first_item_is_kept_under_the_first_item(self):
+        sections = [
+            {"item_index": 1, "agenda_item": "Call", "summary": "x", "t_start": 30},
+            {"item_index": 2, "agenda_item": "Next", "summary": "x", "t_start": 100},
+        ]
+        turns = [(0, "S", "gavel"), (40, "S", "rollcall")]
+        text, _h = build_structured_text(sections, turns)
+        self.assertIn("gavel", text)  # not dropped
+        self.assertLess(text.index("Call"), text.index("gavel"))
+        self.assertLess(text.index("gavel"), text.index("Next"))
+
     def test_turns_grouped_under_their_item(self):
-        text, _headings, _body = build_structured_text(
-            SECTIONS, parse_turns(TRANSCRIPT)
-        )
-        # each turn appears after its item's heading: 0:19 under item 1, 0:30 under
-        # item 3 (its [30, 1200) span).
+        text, _headings = build_structured_text(SECTIONS, parse_turns(TRANSCRIPT))
         call, comment = text.index("Call to Order"), text.index("Public Comment")
         self.assertLess(call, text.index("Call this meeting to order."))
         self.assertLess(comment, text.index("Public comment begins."))

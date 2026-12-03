@@ -176,8 +176,16 @@ class RagIndexer(Processor):
         as missing, regenerates the publishable artifact, and flags the wiki. Called
         before the summary is written (so the signal can't be lost after a successful
         write) and on a heal; summarize is idempotent, so this fires only when a
-        summary is actually (re)generated — no per-run churn (TRA-178)."""
+        summary is actually (re)generated — no per-run churn (TRA-178).
+
+        Also drops the stored transcript heading anchors: the regenerated sections
+        may re-segment the meeting, so the enrich stage must re-structure the
+        transcript Doc and capture fresh anchors rather than reuse stale ones that
+        point at the old segmentation (TRA-197)."""
         r.hdel(self.meeting_type.redis_key(ENRICHED_KEY), date)
+        r.delete(
+            self.meeting_type.transcript_anchor_key_template.format(meeting_key=date)
+        )
 
     def process(self, floor: datetime = EARLIEST) -> None:
         self._record_legacy_summaries()

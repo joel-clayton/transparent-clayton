@@ -150,16 +150,8 @@ class TestTranscriptLinks(unittest.TestCase):
             patch.object(enrich, "r") as r_mock,
             patch.object(e, "_structure_transcript_doc") as struct,
         ):
-
-            def _get(key):
-                if "transcript_link" in key:
-                    return DOC.encode("utf-8")
-                if key.endswith(".3"):
-                    return b"h.xyz"
-                return None
-
-            r_mock.get.side_effect = _get
-            r_mock.scan_iter.return_value = [f"transcript_anchor.cc_mtg.{NEW}.3"]
+            r_mock.get.return_value = DOC.encode("utf-8")  # transcript_link
+            r_mock.hgetall.return_value = {b"3": b"h.xyz"}  # anchor hash
             links = e._transcript_links(NEW, SECTIONS)
         self.assertEqual(links, {3: f"{DOC}#heading=h.xyz"})
         struct.assert_not_called()  # anchors already stored: no Docs rewrite
@@ -172,10 +164,8 @@ class TestTranscriptLinks(unittest.TestCase):
                 e, "_structure_transcript_doc", return_value={3: "h.new"}
             ) as struct,
         ):
-            r_mock.get.side_effect = lambda key: (
-                DOC.encode("utf-8") if "transcript_link" in key else None
-            )
-            r_mock.scan_iter.return_value = []  # nothing stored yet
+            r_mock.get.return_value = DOC.encode("utf-8")  # transcript_link
+            r_mock.hgetall.return_value = {}  # nothing stored yet
             links = e._transcript_links(NEW, SECTIONS)
         struct.assert_called_once()
         self.assertEqual(links, {3: f"{DOC}#heading=h.new"})
