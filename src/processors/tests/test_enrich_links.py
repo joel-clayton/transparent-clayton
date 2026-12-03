@@ -82,6 +82,59 @@ class TestAssembleEnrichedMarkdown(unittest.TestCase):
         )
         self.assertEqual(got, expected)
 
+    def test_without_video_or_transcript_is_identical(self):
+        # Transcript links default to none, so the no-enrichment path is unchanged.
+        sections = [_section(1, "Call to Order", "Roll was called.", 19)]
+        self.assertEqual(
+            assemble_enriched_markdown(sections, None, None),
+            assemble_enriched_markdown(sections, None),
+        )
+
+
+class TestTranscriptLinks(unittest.TestCase):
+    DOC = "https://docs.google.com/document/d/ABC/edit"
+
+    def test_stacks_transcript_under_the_watch_link(self):
+        md = assemble_enriched_markdown(
+            [_section(3, "Public Comment", "Residents spoke.", 64)],
+            VIDEO,
+            {3: f"{self.DOC}#heading=h.xyz"},
+        )
+        # the two links are on consecutive lines (Layout B), watch first
+        self.assertIn(
+            f"[▶ Watch from 1:04]({VIDEO}&t=64s)\n"
+            f"[📄 Read transcript]({self.DOC}#heading=h.xyz)\n",
+            md,
+        )
+
+    def test_transcript_link_without_a_video(self):
+        md = assemble_enriched_markdown(
+            [_section(3, "Public Comment", "Residents spoke.", 64)],
+            None,
+            {3: f"{self.DOC}#heading=h.xyz"},
+        )
+        self.assertNotIn("Watch from", md)
+        self.assertIn(f"[📄 Read transcript]({self.DOC}#heading=h.xyz)", md)
+
+    def test_no_transcript_link_for_a_not_taken_up_item(self):
+        md = assemble_enriched_markdown(
+            [_section(7, "Public Hearings", NOT_TAKEN_UP, 2681)],
+            VIDEO,
+            {7: f"{self.DOC}#heading=h.xyz"},
+        )
+        self.assertNotIn("Read transcript", md)
+
+    def test_only_links_items_present_in_the_map(self):
+        md = assemble_enriched_markdown(
+            [
+                _section(3, "Public Comment", "Residents spoke.", 64),
+                _section(4, "Consent", "Approved.", 977),
+            ],
+            None,
+            {3: f"{self.DOC}#heading=h.xyz"},  # item 4 has no anchor
+        )
+        self.assertEqual(md.count("Read transcript"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

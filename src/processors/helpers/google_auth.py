@@ -25,17 +25,28 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 logger = logging.getLogger(__name__)
 
 
+class NoInteractiveConsentError(RuntimeError):
+    """Raised when credentials are needed but interactive consent is disabled."""
+
+
 def load_credentials(
     *,
     scopes: list[str],
     client_secret_path: str,
     token_path: str,
+    interactive: bool = True,
 ) -> Credentials:
     """Return valid Google credentials, avoiding interactive consent when possible.
 
     Loads a cached token and refreshes it silently; only falls back to the
     interactive consent flow when there is no usable token. Persists the
     (possibly refreshed) token so later runs need no browser.
+
+    ``interactive=False`` forbids the browser fallback: when there is no usable
+    token it raises :class:`NoInteractiveConsentError` instead of calling
+    ``run_local_server`` — which, on a headless worker, would block forever waiting
+    for a redirect. Unattended callers (e.g. the enrich stage) pass ``False`` so a
+    missing/expired token degrades to a catchable error, not a hang.
     """
     creds: Credentials | None = None
     if os.path.exists(token_path):
@@ -55,6 +66,11 @@ def load_credentials(
             creds = None
 
     if not creds or not creds.valid:
+        if not interactive:
+            raise NoInteractiveConsentError(
+                f"No usable Google token at {token_path} for scopes {scopes} and "
+                "interactive consent is disabled; run the one-time consent script."
+            )
         logger.info("No usable cached token; starting interactive consent")
         flow = InstalledAppFlow.from_client_secrets_file(client_secret_path, scopes)
         creds = flow.run_local_server(port=0)

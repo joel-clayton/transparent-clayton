@@ -54,6 +54,15 @@ class MeetingType:
         return f"transcript_link.{self.key}.{{meeting_key}}"
 
     @property
+    def transcript_anchor_key_template(self) -> str:
+        """A Redis hash of per-agenda-item heading anchors into the transcript Doc
+        (field ``<item_index>`` -> ``h.<id>``), so the enrich stage can deep-link
+        each section to its spot in the transcript. One hash per meeting, written
+        and read atomically — mirrors ``doc_link_key_template``, e.g.
+        ``transcript_anchor.cc_mtg.<meeting_key>``."""
+        return f"transcript_anchor.{self.key}.{{meeting_key}}"
+
+    @property
     def doc_link_key_template(self) -> str:
         return f"doc_link.{self.key}.{{meeting_key}}"
 
