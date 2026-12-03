@@ -104,9 +104,11 @@ def _assign_turns_to_items(
     by_item: Dict[int, List[Turn]] = {int(s["item_index"]): [] for s in taken}
     if not taken:
         return by_item
-    # Items sorted by when they were actually reached.
+    # Items sorted by when they were actually reached. Preamble (turns before any
+    # item started) belongs with the item that opened the meeting — the
+    # chronologically first — not agenda item 1, which may have been reached later.
     chrono = sorted(taken, key=lambda s: int(s["t_start"]))
-    first_item = int(taken[0]["item_index"])
+    first_item = int(chrono[0]["item_index"])
     for turn in turns:
         start_s = turn[0]
         active = None
@@ -231,4 +233,13 @@ def structure_transcript_doc(
         for element in fetched.get("body", {}).get("content", [])
         if element.get("paragraph", {}).get("paragraphStyle", {}).get("headingId")
     ]
+    # Position-based pairing is only valid when the readback has exactly the
+    # headings we just created. On any mismatch (a style that failed to apply, a
+    # stray heading id) refuse rather than zip a wrong/truncated mapping — the
+    # caller stores nothing and the meeting keeps its video-only summary.
+    if len(heading_ids) != len(ordered_items):
+        raise ValueError(
+            f"transcript Doc heading readback mismatch: expected "
+            f"{len(ordered_items)} headings, got {len(heading_ids)}"
+        )
     return dict(zip(ordered_items, heading_ids))

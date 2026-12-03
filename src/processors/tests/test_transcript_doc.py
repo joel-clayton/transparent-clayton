@@ -105,6 +105,18 @@ class TestBuildStructuredText(unittest.TestCase):
         self.assertLess(text.index("Call"), text.index("gavel"))
         self.assertLess(text.index("gavel"), text.index("Next"))
 
+    def test_preamble_goes_to_chronologically_first_item(self):
+        # Agenda item 1 is reached late (500s); item 5 opened the meeting (10s). A
+        # pre-meeting turn belongs under item 5, not agenda item 1.
+        sections = [
+            {"item_index": 1, "agenda_item": "One", "summary": "x", "t_start": 500},
+            {"item_index": 5, "agenda_item": "Five", "summary": "x", "t_start": 10},
+        ]
+        turns = [(5, "S", "gavel")]  # before any item's start
+        text, _h = build_structured_text(sections, turns)
+        self.assertEqual(text.count("gavel"), 1)
+        self.assertLess(text.index("Five"), text.index("gavel"))  # under item 5
+
     def test_turns_grouped_under_their_item(self):
         text, _headings = build_structured_text(SECTIONS, parse_turns(TRANSCRIPT))
         call, comment = text.index("Call to Order"), text.index("Public Comment")
@@ -202,6 +214,18 @@ class TestStructureTranscriptDoc(unittest.TestCase):
         self.assertNotIn(
             "deleteContentRange", [next(iter(r)) for r in store["requests"]]
         )
+
+    def test_raises_on_heading_readback_mismatch(self):
+        # The readback returns fewer headings than were emitted: refuse to persist a
+        # misaligned mapping (the caller then stores nothing and retries).
+        after = self._fake_after_doc(SECTIONS)
+        after["body"]["content"] = after["body"]["content"][:2]  # only one heading
+        store = {
+            "doc": {"body": {"content": [{"startIndex": 1, "endIndex": 400}]}},
+            "after": after,
+        }
+        with self.assertRaises(ValueError):
+            structure_transcript_doc(_FakeDocs(store), "DOC1", SECTIONS, TRANSCRIPT)
 
     def test_returns_empty_when_no_taken_up_items(self):
         only_not_taken = [_section(7, "Public Hearings", 10, 10, summary=NOT_TAKEN_UP)]

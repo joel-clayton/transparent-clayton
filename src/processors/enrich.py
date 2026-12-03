@@ -246,9 +246,14 @@ class Enricher(Processor):
             # would block forever, so a missing/unscoped token must raise (caught
             # below) rather than hang. The documents scope is consented out-of-band
             # by scripts/reauth_drive_docs.py.
+            # Request the full consented superset (matches reauth_drive_docs.py and
+            # upload_transcript), not just what enrich needs: this token is shared
+            # with the transcript uploader, and _persist rewrites its stored scopes
+            # on refresh — a narrower set here would drop drive.file from the file.
             creds = load_credentials(
                 scopes=[
                     "https://www.googleapis.com/auth/drive",
+                    "https://www.googleapis.com/auth/drive.file",
                     "https://www.googleapis.com/auth/documents",
                 ],
                 client_secret_path=DESKTOP_APP_CLIENT_SECRET,
