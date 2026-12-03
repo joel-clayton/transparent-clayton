@@ -5,7 +5,8 @@ should be redone. For each meeting it removes, together:
 
   * the summary files on disk (the ``.md`` and its ``.sections.json``),
   * the meeting's rows in the RAG index (sqlite-vec), and
-  * its entries in the ``summarized.<type>`` and ``enriched.<type>`` Redis ledgers.
+  * its entries in the ``summarized.<type>`` and ``enriched.<type>`` Redis ledgers,
+  * its stored transcript heading anchors (``transcript_anchor.<type>.<key>.*``).
 
 The disk files are what make ``--stage summaries`` treat the meeting as missing; the
 index rows and ledger entries are cleaned up so nothing stale stays searchable or
@@ -77,11 +78,15 @@ def apply_reset(
     ledger_key: str,
     delete_rows: Any,
     enriched_key: str | None = None,
+    anchor_key_pattern: str | None = None,
 ) -> None:
     """Remove the files, index rows and ledger entries. ``delete_rows`` is
     ``rag_store._delete_meeting`` (injected so tests need not load sqlite-vec).
     ``enriched_key`` clears the downstream enrich ledger too, so a reset leaves no
-    stale "enriched" marker (regeneration self-heals it, but a bare reset shouldn't)."""
+    stale "enriched" marker (regeneration self-heals it, but a bare reset shouldn't).
+    ``anchor_key_pattern`` (``transcript_anchor.<type>.<key>.*``) clears the stored
+    transcript heading anchors, so the next enrich re-structures the transcript Doc
+    against the regenerated sections instead of linking to stale headings."""
     for path in plan.files:
         os.remove(path)
     delete_rows(conn, meeting_type_name, plan.key)
@@ -89,6 +94,10 @@ def apply_reset(
     redis_client.hdel(ledger_key, plan.key)
     if enriched_key is not None:
         redis_client.hdel(enriched_key, plan.key)
+    if anchor_key_pattern is not None:
+        stale = list(redis_client.scan_iter(match=anchor_key_pattern))
+        if stale:
+            redis_client.delete(*stale)
 
 
 def _meeting_type(type_key: str) -> MeetingType:
@@ -159,6 +168,9 @@ def main() -> None:
                 ledger_key,
                 rag_store._delete_meeting,
                 enriched_key,
+                meeting_type.transcript_anchor_key_template.format(
+                    meeting_key=key, item_index="*"
+                ),
             )
     if not args.execute:
         print("Audit only — re-run with --execute to apply.")

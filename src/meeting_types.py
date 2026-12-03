@@ -54,6 +54,14 @@ class MeetingType:
         return f"transcript_link.{self.key}.{{meeting_key}}"
 
     @property
+    def transcript_anchor_key_template(self) -> str:
+        """Per-agenda-item heading anchor into the transcript Doc, so the enrich
+        stage can deep-link each section to its spot in the transcript. Mirrors
+        ``video_link_key_template`` (one key per item), e.g.
+        ``transcript_anchor.cc_mtg.<meeting_key>.<item_index>`` -> ``h.<id>``."""
+        return f"transcript_anchor.{self.key}.{{meeting_key}}.{{item_index}}"
+
+    @property
     def doc_link_key_template(self) -> str:
         return f"doc_link.{self.key}.{{meeting_key}}"
 

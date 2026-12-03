@@ -131,6 +131,75 @@ class TestProcessForDate(unittest.TestCase):
         r_mock.sadd.assert_called_once()
 
 
+DOC = "https://docs.google.com/document/d/ABC/edit"
+SECTIONS = [
+    {"item_index": 3, "agenda_item": "Public Comment", "summary": "y", "t_start": 64}
+]
+
+
+class TestTranscriptLinks(unittest.TestCase):
+    def test_no_links_without_a_transcript_doc(self):
+        e = Enricher(SourceType.CITY_COUNCIL_MEETING)
+        with patch.object(enrich, "r") as r_mock:
+            r_mock.get.return_value = None  # no transcript_link key
+            self.assertEqual(e._transcript_links(NEW, SECTIONS), {})
+
+    def test_builds_links_from_stored_anchors_without_restructuring(self):
+        e = Enricher(SourceType.CITY_COUNCIL_MEETING)
+        with (
+            patch.object(enrich, "r") as r_mock,
+            patch.object(e, "_structure_transcript_doc") as struct,
+        ):
+
+            def _get(key):
+                if "transcript_link" in key:
+                    return DOC.encode("utf-8")
+                if key.endswith(".3"):
+                    return b"h.xyz"
+                return None
+
+            r_mock.get.side_effect = _get
+            r_mock.scan_iter.return_value = [f"transcript_anchor.cc_mtg.{NEW}.3"]
+            links = e._transcript_links(NEW, SECTIONS)
+        self.assertEqual(links, {3: f"{DOC}#heading=h.xyz"})
+        struct.assert_not_called()  # anchors already stored: no Docs rewrite
+
+    def test_structures_the_doc_once_when_no_anchors_are_stored(self):
+        e = Enricher(SourceType.CITY_COUNCIL_MEETING)
+        with (
+            patch.object(enrich, "r") as r_mock,
+            patch.object(
+                e, "_structure_transcript_doc", return_value={3: "h.new"}
+            ) as struct,
+        ):
+            r_mock.get.side_effect = lambda key: (
+                DOC.encode("utf-8") if "transcript_link" in key else None
+            )
+            r_mock.scan_iter.return_value = []  # nothing stored yet
+            links = e._transcript_links(NEW, SECTIONS)
+        struct.assert_called_once()
+        self.assertEqual(links, {3: f"{DOC}#heading=h.new"})
+
+    def test_process_for_date_writes_transcript_link_without_a_video(self):
+        e = Enricher(SourceType.CITY_COUNCIL_MEETING)
+        payload = json.dumps({"sections": SECTIONS})
+        with (
+            patch.object(enrich.os.path, "exists", return_value=True),
+            patch("builtins.open", mock_open(read_data=payload)),
+            patch.object(e, "_single_part_video_url", return_value=None),
+            patch.object(
+                e, "_transcript_links", return_value={3: f"{DOC}#heading=h.xyz"}
+            ),
+            patch.object(e, "_atomic_write") as write,
+            patch.object(enrich, "r"),
+        ):
+            e.process_for_date(NEW)
+        write.assert_called_once()
+        written = write.call_args.args[1]
+        self.assertIn(f"[📄 Read transcript]({DOC}#heading=h.xyz)", written)
+        self.assertNotIn("Watch from", written)
+
+
 class TestProcessLedger(unittest.TestCase):
     def test_process_enriches_only_the_unenriched_and_marks_done(self):
         """A summarized-but-not-yet-enriched meeting is flagged for the wiki and
