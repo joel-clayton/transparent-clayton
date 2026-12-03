@@ -74,6 +74,22 @@ class TestBuildStructuredText(unittest.TestCase):
         # every body range is a single line (no embedded newline)
         self.assertTrue(all("\n" not in r for r in rendered))
 
+    def test_missing_t_end_does_not_duplicate_turns(self):
+        # Grouping uses the next item's start, not t_end, so an item with no t_end
+        # does not become open-ended and swallow later items' turns.
+        sections = [
+            {"item_index": 1, "agenda_item": "A", "summary": "x", "t_start": 0},
+            {"item_index": 2, "agenda_item": "B", "summary": "x", "t_start": 100},
+        ]
+        turns = [(50, "S", "early"), (150, "S", "late")]
+        text, _h, _b = build_structured_text(sections, turns)
+        self.assertEqual(text.count("early"), 1)
+        self.assertEqual(text.count("late"), 1)
+        # early (50) under item 1 [0,100); late (150) under the open-ended item 2
+        self.assertLess(text.index("A"), text.index("early"))
+        self.assertLess(text.index("early"), text.index("B"))
+        self.assertLess(text.index("B"), text.index("late"))
+
     def test_turns_grouped_under_their_item(self):
         text, _headings, _body = build_structured_text(
             SECTIONS, parse_turns(TRANSCRIPT)

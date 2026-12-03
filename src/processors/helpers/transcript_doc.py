@@ -14,8 +14,11 @@ The module is split so the index math is unit-testable without Google:
 * :func:`structure_transcript_doc` is the only part that touches the Docs API.
 
 Rewriting is idempotent-by-replacement: the body is cleared and rebuilt each
-call. The enrich stage calls it once per meeting (gated on stored anchors) so a
-heading's id — and therefore any already-published link — stays stable.
+call. The enrich stage calls it once per meeting (gated on the stored anchors in
+Redis) so a heading's id — and therefore any already-published link — stays
+stable for the life of that Redis state; losing the anchors (e.g. a Redis flush)
+and re-enriching rebuilds the Doc with fresh ids, which the wiki then re-renders
+to match (external copies of the old link would need refreshing).
 """
 
 from __future__ import annotations
@@ -119,14 +122,18 @@ def build_structured_text(
         elif body and line:
             body_ranges.append((start, end))
 
+    # Partition turns by consecutive agenda-item starts: an item owns every turn
+    # from its own start up to the next taken-up item's start (the last item is
+    # open-ended). This never relies on t_end, so a missing/zero t_end can't make
+    # an item "open-ended" and duplicate its turns across later items.
     taken = _taken_sections(sections)
-    for sec in taken:
-        t0 = int(sec["t_start"])
-        t1 = int(sec.get("t_end") or t0)
+    starts = [int(s["t_start"]) for s in taken]
+    for i, sec in enumerate(taken):
+        t0 = starts[i]
+        next_start = starts[i + 1] if i + 1 < len(taken) else None
         emit(heading_text(sec) + "\n", heading_item=int(sec["item_index"]))
         for start_s, speaker, body in turns:
-            # last/zero-length item is open-ended so its turns aren't dropped
-            if start_s >= t0 and (start_s < t1 or t1 == t0):
+            if start_s >= t0 and (next_start is None or start_s < next_start):
                 if body:
                     emit(f"[{speaker}] ({format_hms(start_s)}) {body}\n", body=True)
         emit("\n")  # blank spacer between items

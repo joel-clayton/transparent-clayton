@@ -186,8 +186,13 @@ class Enricher(Processor):
     ) -> Dict[int, str]:
         """Rewrite the transcript Doc into anchorable headings and persist the
         resulting ``{item_index: heading_id}``. Needs the raw transcript on disk and
-        a Docs service; returns ``{}`` (storing nothing) if either is unavailable so
-        a later run can retry once the deploy prerequisites are met."""
+        a Docs service; returns ``{}`` (storing nothing) if either is unavailable —
+        the meeting still publishes with whatever links it has. Like the video
+        links, transcript anchoring is retried only when the meeting is next
+        (re)enriched: a meeting enriched before the documents scope was consented
+        keeps its video-only summary until its ``enriched.<type>`` entry is cleared
+        (reset_summary / re-summarize), the same backfill step existing meetings
+        need."""
         from src.processors.helpers.transcript_doc import structure_transcript_doc
 
         match = _DOC_ID_RE.search(doc_url)
@@ -238,6 +243,10 @@ class Enricher(Processor):
                 DRIVE_TOKEN_FILE,
             )
 
+            # interactive=False: on a headless worker the browser consent fallback
+            # would block forever, so a missing/unscoped token must raise (caught
+            # below) rather than hang. The documents scope is consented out-of-band
+            # by scripts/reauth_drive_docs.py.
             creds = load_credentials(
                 scopes=[
                     "https://www.googleapis.com/auth/drive",
@@ -245,6 +254,7 @@ class Enricher(Processor):
                 ],
                 client_secret_path=DESKTOP_APP_CLIENT_SECRET,
                 token_path=DRIVE_TOKEN_FILE,
+                interactive=False,
             )
             self._docs = googleapiclient.discovery.build(
                 "docs", "v1", credentials=creds
