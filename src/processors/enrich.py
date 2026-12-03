@@ -1,35 +1,53 @@
 """Enrich stage: turn a generated summary into the wiki's publishable artifact.
 
-This stage sits between SUMMARIZE (:class:`~src.processors.rag_index.RagIndexer`,
-which writes the canonical ``sections.json`` + base ``Summaries/*.md``) and
-UPDATE_WIKI. It owns the wiki-refresh trigger that the summary stage used to set
-directly, decoupling "generate the summary" from "publish it" (the summary stage
-no longer touches the wiki). Its job is to augment each section with deep links,
-rewriting the ``.md`` the wiki renders:
+Purpose
+-------
+Sits between SUMMARIZE (which writes the canonical ``sections.json`` + base
+``Summaries/*.md``) and UPDATE_WIKI. It augments each section of the ``.md`` the
+wiki renders with deep links and owns the wiki-refresh trigger the summary stage
+used to set directly — decoupling "generate the summary" from "publish it" (the
+summary stage no longer touches the wiki).
 
-* a "watch from here" link into the backup video at the section's timestamp, and
-* a "read transcript" link into the meeting's transcript Google Doc at that
-  agenda item. The transcript Doc starts flat (raw turns), so the first time a
-  meeting is enriched the stage rewrites it into one heading per agenda item and
-  records each heading's anchor id in Redis
-  (``transcript_anchor.<type>.<key>.<item>``). That happens exactly once — gated
-  on stored anchors — so a heading's id, and any published link, stays stable.
+Key features
+------------
+* **Video deep links** — a "▶ Watch from here" link into the backup video at each
+  section's timestamp. Single-part recordings only; multi-part per-part offset
+  mapping is a later increment inside :meth:`process_for_date`.
+* **Transcript deep links** — a "📄 Read transcript" link into the meeting's
+  transcript Google Doc at that agenda item. The Doc starts flat (raw turns), so
+  the first enrichment rewrites it into one ``HEADING_2`` per agenda item and
+  records each heading's anchor id in the Redis hash
+  ``transcript_anchor.<type>.<key>`` (field = item index). Structuring happens
+  exactly once — gated on stored anchors — so a heading's id, and any published
+  link, stays stable.
+* **Best-effort & idempotent** — rebuilt from ``sections.json`` each run (not a
+  cumulative edit). A legacy summary (no ``sections.json``) or one with nothing to
+  link is a clean pass-through: the base ``.md`` publishes and only the wiki
+  trigger is set. Video-link and transcript-link failures are independent, and
+  neither withholds the summary. Idempotency is the ENRICHED_KEY ledger; the
+  summary stage invalidates a date here when it regenerates that summary.
 
-Enrichment is additive and best-effort, rebuilt from the canonical ``sections.json``
-each run (so it is idempotent and re-runnable, not a cumulative edit of the ``.md``).
-A meeting with no ``sections.json`` (a legacy summary) or nothing to link (no
-single-part video and no transcript Doc) is a clean pass-through: its base ``.md``
-is left as-is and only the wiki trigger is set — the summary is never withheld for
-want of links, and a video-link and a transcript-link failure are independent.
-Idempotency is a Redis ledger (ENRICHED_KEY); the summary stage invalidates a date
-here when it (re)generates that summary, so enrichment re-runs and the wiki
-re-renders — the churn-free trigger the summary stage had before.
+Usage
+-----
+Diagnose "transcript links didn't appear" — check, in order:
+  1. Docs scope consented? The shared Drive token needs the Google ``documents``
+     scope — run ``scripts/reauth_drive_docs.py``. Without it ``_docs_service()``
+     returns None and structuring is skipped (the video-only summary still
+     publishes).
+  2. Meeting has a transcript Doc + raw ``.txt``? No ``transcript_link.<type>.<key>``
+     or a missing transcript file yields ``{}`` — nothing to anchor.
+  3. Already structured? If ``transcript_anchor.<type>.<key>`` exists the Doc is
+     NOT re-structured; links are rebuilt from the stored anchors.
 
-Structuring the transcript Doc needs the Google ``documents`` scope, a one-time
-re-consent of the shared Drive token (see ``scripts/reauth_drive_docs.py``); until
-then the Docs calls fail gracefully and the video-only summary still publishes.
-Multi-part videos (per-part offset mapping) remain a later increment inside
-:meth:`process_for_date` without changing this wiring.
+Backfill an old meeting's deep links (keep its summary, just re-enrich)::
+
+    redis-cli HDEL enriched.cc_mtg "2026-10-06 07_00 PM"
+
+Clears only that enriched-ledger field; the next enrich pass re-links the meeting
+(and, with no stored anchors, structures its transcript Doc once) and re-renders
+the wiki. Do NOT clear the whole ``enriched.<type>`` hash — that re-enriches and
+re-renders every meeting at once. To force fresh heading ids, also delete
+``transcript_anchor.<type>.<key>`` before re-enriching.
 """
 
 from __future__ import annotations
