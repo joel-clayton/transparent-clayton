@@ -24,10 +24,14 @@ Key features
 
 Usage
 -----
-Enable in production — set the env flag (and keep ``summary_pdf``/``all`` out of
-``DISABLED_PUBLISHERS``)::
+Enable in production — **first seed the ledger**, then set the env flag (and keep
+``summary_pdf``/``all`` out of ``DISABLED_PUBLISHERS``). The ledger seed is required:
+without it the first enabled run would render + upload + Discord-post every historical
+summarized meeting at once (empty ledger = whole backlog is "unshared")::
 
-    SUMMARY_PDF_ENABLED=true
+    python scripts/seed_summary_pdf_ledger.py --execute   # worker stopped; marks the
+                                                          # backlog as already shared
+    SUMMARY_PDF_ENABLED=true                               # now only NEW meetings post
 
 Backfill / re-post one meeting (regenerate the PDF and re-post the link)::
 

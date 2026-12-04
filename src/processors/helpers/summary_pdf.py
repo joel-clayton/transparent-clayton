@@ -1,11 +1,13 @@
 """Render a meeting's section summaries into a shareable PDF (TRA-194).
 
 A self-contained, mobile-legible recap a resident can post to Facebook groups,
-WhatsApp threads or Nextdoor. Built from the canonical ``sections.json`` so it carries
-the same content as the wiki summary, plus a per-item "watch from here" deep link into
-the backup video and QR codes (video + online summary) for reshared or printed copies
-where tapped links don't survive. Every page carries an "unofficial, AI-generated"
-disclaimer pointing back to the official record.
+WhatsApp threads or Nextdoor. Built from the canonical ``sections.json``, but a focused
+subset of the wiki summary: ``_substantive`` drops procedural one-liners and items not
+taken up, so the shared recap stays on what happened (the wiki page remains the complete
+record, reachable via the "read online" QR). Each content item carries a "watch from
+here" deep link into the backup video, and the page carries QR codes (video + online
+summary) for reshared or printed copies where tapped links don't survive. Every page
+carries an "unofficial, AI-generated" disclaimer pointing back to the official record.
 
 Pure-Python rendering (fpdf2 + segno), no native libraries, so it stays portable to a
 Pi. fpdf2's built-in fonts are latin-1, so :func:`_latin1` folds the handful of
