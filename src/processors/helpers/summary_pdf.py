@@ -139,7 +139,11 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
         pdf.set_font("Helvetica", "B", 13)
         pdf.set_text_color(*INK)
         pdf.multi_cell(
-            0, 6.5, _latin1(str(s["agenda_item"])), new_x=XPos.LMARGIN, new_y=YPos.NEXT
+            0,
+            6.5,
+            _latin1(str(s.get("agenda_item", ""))),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
         )
         t_start = s.get("t_start")
         if meeting.video_url and t_start is not None:
@@ -158,7 +162,7 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
         pdf.multi_cell(
             0,
             5,
-            _latin1(str(s["summary"]).strip()),
+            _latin1(str(s.get("summary", "")).strip()),
             new_x=XPos.LMARGIN,
             new_y=YPos.NEXT,
         )

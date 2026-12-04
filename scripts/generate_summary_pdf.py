@@ -6,9 +6,12 @@ item carries a "watch from here" deep link into the backup video (single-part me
 only for now — multi-part per-part mapping is a later increment), and the page carries
 QR codes (video + online summary) and an "unofficial, AI-generated" disclaimer.
 
-On-demand only: this does NOT touch the pipeline, Redis, or the wiki — it reads the
-summary already on disk and writes a ``.pdf``. A meeting whose summary is legacy (no
-``sections.json``) is skipped, since the PDF is built from the section data.
+On-demand only: this does NOT publish anywhere (no Drive upload, no Discord post, no
+wiki edit) — it reads the summary already on disk and writes a ``.pdf``. It does read
+the backup video link from Redis (for the per-item "watch from here" deep links), so
+Redis must be reachable; a meeting with no single-part video simply omits those links.
+A meeting whose summary is legacy (no ``sections.json``) is skipped, since the PDF is
+built from the section data.
 
     python scripts/generate_summary_pdf.py --type cc_mtg "2026-10-06 07_00 PM"
     python scripts/generate_summary_pdf.py --type cc_mtg "2026-10-06 07_00 PM" --out ~/pdfs
