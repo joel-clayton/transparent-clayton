@@ -9,15 +9,19 @@ Both the on-demand CLI (``scripts/generate_summary_pdf.py``) and the pipeline st
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
-from typing import List, Mapping
+from typing import Dict, List, Mapping
 
+from celery_app import r
 from src.constants import DATE_FORMAT, DATETIME_FORMAT
 from src.meeting_types import MeetingType
 from src.processors.constants import NATURAL_DATE_FORMAT
 from src.processors.helpers.summary_pdf import PdfMeeting
 from src.settings import WIKI_PUBLIC_BASE
 from src.util import get_year_string_from_string
+
+logger = logging.getLogger(__name__)
 
 
 def _wiki_section_anchor(meeting_key: str) -> str:
@@ -47,6 +51,39 @@ def summary_public_url(meeting_type: MeetingType, meeting_key: str) -> str | Non
     return f"{WIKI_PUBLIC_BASE}/{page.replace(' ', '_')}#{anchor.replace(' ', '_')}"
 
 
+def resolve_transcript_links(
+    meeting_type: MeetingType, meeting_key: str
+) -> Dict[int, str]:
+    """``{item_index: transcript-Doc deep link}`` from the anchors the enrich stage
+    already stored — the same ``<doc_url>#heading=<id>`` links the wiki summary carries.
+
+    Read-only: unlike ``Enricher._transcript_links`` this never structures the Doc (that
+    is the enrich stage's job). A meeting that hasn't been enriched yet (no transcript
+    Doc link or no stored anchors), or any Redis hiccup, simply yields ``{}`` — the PDF's
+    transcript links are additive and best-effort, like its video links."""
+    try:
+        raw_url = r.get(
+            meeting_type.transcript_link_key_template.format(meeting_key=meeting_key)
+        )
+        if not raw_url:
+            return {}
+        doc_url = raw_url.decode("utf-8") if isinstance(raw_url, bytes) else raw_url
+        raw = r.hgetall(
+            meeting_type.transcript_anchor_key_template.format(meeting_key=meeting_key)
+        )
+        links: Dict[int, str] = {}
+        for field, value in (raw or {}).items():
+            item = field.decode("utf-8") if isinstance(field, bytes) else field
+            heading_id = value.decode("utf-8") if isinstance(value, bytes) else value
+            links[int(item)] = f"{doc_url}#heading={heading_id}"
+        return links
+    except Exception:
+        logger.warning(
+            "Transcript deep links skipped for %s", meeting_key, exc_info=True
+        )
+        return {}
+
+
 def build_pdf_meeting(
     meeting_type: MeetingType,
     meeting_key: str,
@@ -54,18 +91,26 @@ def build_pdf_meeting(
     video_url: str | None,
     generated_on: str = "",
     tldr: str | None = None,
+    transcript_links: Mapping[int, str] | None = None,
 ) -> PdfMeeting:
-    """Assemble the :class:`PdfMeeting` for one meeting from its resolved parts."""
+    """Assemble the :class:`PdfMeeting` for one meeting from its resolved parts.
+
+    ``transcript_links`` (``{item_index: Doc deep link}``) defaults to a read-only
+    lookup of the enrich stage's stored anchors; a caller can pass an explicit mapping
+    (e.g. ``{}`` in a test) to stay off Redis."""
     # Imported here (not at module scope) to avoid an import cycle: update_wiki pulls
     # in the publisher registry, which pulls in this module.
     from src.processors.update_wiki import _humanize_meeting_key
 
+    if transcript_links is None:
+        transcript_links = resolve_transcript_links(meeting_type, meeting_key)
     human = _humanize_meeting_key(meeting_key)
     return PdfMeeting(
         title=f"Clayton {meeting_type.display_name} - {human}",
         sections=sections,
         video_url=video_url,
         summary_url=summary_public_url(meeting_type, meeting_key),
+        transcript_links=transcript_links,
         tldr=tldr,
         generated_on=generated_on,
     )

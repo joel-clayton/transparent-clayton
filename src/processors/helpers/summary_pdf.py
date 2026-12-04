@@ -71,6 +71,9 @@ class PdfMeeting:
     sections: List[Mapping]
     video_url: str | None = None
     summary_url: str | None = None
+    # {item_index: transcript-Doc deep link}; the per-item "Read the transcript" links,
+    # same form the wiki summary carries. Empty/missing for an un-enriched meeting.
+    transcript_links: Mapping[int, str] | None = None
     tldr: str | None = None  # filled by the TL;DR step (TRA-195); omitted when absent
     generated_on: str = ""
 
@@ -158,6 +161,23 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
                 new_x=XPos.LMARGIN,
                 new_y=YPos.NEXT,
                 link=youtube_at(meeting.video_url, int(t_start)),
+            )
+        item_index = s.get("item_index")
+        transcript_url = (
+            (meeting.transcript_links or {}).get(item_index)
+            if item_index is not None
+            else None
+        )
+        if transcript_url:
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(*ACCENT)
+            pdf.cell(
+                0,
+                5,
+                _latin1("Read the transcript"),
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+                link=transcript_url,
             )
         pdf.set_font("Helvetica", "", 10.5)
         pdf.set_text_color(*INK)

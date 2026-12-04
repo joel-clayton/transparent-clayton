@@ -103,6 +103,25 @@ class TestRender(unittest.TestCase):
         self.assertNotIn("Watch from", text2)
         self.assertFalse(any("&t=" in u for u in uris2))
 
+    def test_transcript_deep_links_rendered_per_item_when_present(self):
+        doc = "https://docs.google.com/document/d/ABC/edit"
+        data = render_summary_pdf(
+            PdfMeeting(
+                title="m",
+                sections=_sections(),
+                transcript_links={9: f"{doc}#heading=h.xyz"},  # item 9 is substantive
+            )
+        )
+        text, uris = _text_and_uris(data)
+        self.assertIn("Read the transcript", text)
+        self.assertIn(f"{doc}#heading=h.xyz", uris)
+
+        # No mapping -> no transcript link line.
+        without, uris2 = _text_and_uris(
+            render_summary_pdf(PdfMeeting(title="m", sections=_sections()))
+        )
+        self.assertNotIn("Read the transcript", without)
+
     def test_tldr_block_rendered_when_present(self):
         data = render_summary_pdf(
             PdfMeeting(

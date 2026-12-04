@@ -35,18 +35,49 @@ class TestSummaryPublicUrl(unittest.TestCase):
         self.assertTrue(url.endswith("#October_06,_2026"))
 
 
+class TestResolveTranscriptLinks(unittest.TestCase):
+    def test_builds_doc_heading_links_from_stored_anchors(self):
+        doc = "https://docs.google.com/document/d/ABC/edit"
+        with patch.object(mod, "r") as r_mock:
+            r_mock.get.return_value = doc.encode("utf-8")
+            r_mock.hgetall.return_value = {b"3": b"h.aaa", b"9": b"h.bbb"}
+            links = mod.resolve_transcript_links(CC, KEY)
+        self.assertEqual(links, {3: f"{doc}#heading=h.aaa", 9: f"{doc}#heading=h.bbb"})
+
+    def test_empty_when_no_transcript_doc(self):
+        with patch.object(mod, "r") as r_mock:
+            r_mock.get.return_value = None
+            self.assertEqual(mod.resolve_transcript_links(CC, KEY), {})
+
+    def test_redis_error_degrades_to_empty(self):
+        with patch.object(mod, "r") as r_mock:
+            r_mock.get.side_effect = RuntimeError("redis down")
+            self.assertEqual(mod.resolve_transcript_links(CC, KEY), {})
+
+
 class TestRenderTolerance(unittest.TestCase):
     def test_section_missing_keys_does_not_crash(self):
         # A non-procedural section with no 'summary'/'agenda_item' passes _substantive;
         # the renderer must not KeyError on it (it would fail the whole PDF and retry).
+        # transcript_links={} keeps this hermetic (no Redis read in build_pdf_meeting).
         meeting = mod.build_pdf_meeting(
             CC,
             KEY,
             sections=[{"item_index": 2, "t_start": 10}],
             video_url=None,
+            transcript_links={},
         )
         data = render_summary_pdf(meeting)
         self.assertTrue(data.startswith(b"%PDF-"))
+
+    def test_build_pdf_meeting_auto_resolves_transcript_links(self):
+        # When not passed, build_pdf_meeting fills transcript_links from Redis (read-only).
+        with patch.object(
+            mod, "resolve_transcript_links", return_value={3: "u"}
+        ) as res:
+            meeting = mod.build_pdf_meeting(CC, KEY, sections=[], video_url=None)
+        res.assert_called_once_with(CC, KEY)
+        self.assertEqual(meeting.transcript_links, {3: "u"})
 
 
 if __name__ == "__main__":
