@@ -8,6 +8,7 @@ from src.constants import (
     EXTRACTED_CC_MTG_KEY,
     SCRAPED_CC_MTG_KEY,
     SUMMARIZED_CC_MTG_KEY,
+    SUMMARY_PDF_SHARED_CC_MTG_KEY,
     TRANSCRIPT_UPLOADED_CC_MTG_KEY,
     VIDEO_UPLOADED_CC_MTG_KEY,
 )
@@ -76,6 +77,10 @@ class JobType(Enum):
     # augments the summary's own .md in place — so it has no job_paths/file-template
     # entry; its idempotency ledger is ENRICHED_KEY. See src/processors/enrich.py.
     ENRICH = 10
+    # Render the shareable summary PDF, upload it to Drive, post the link to Discord.
+    # Runs after UPDATE_WIKI; opt-in publisher. Its idempotency ledger is
+    # SUMMARY_PDF_SHARED_KEY. See src/processors/publish_summary_pdf.py.
+    PUBLISH_SUMMARY_PDF = 11
 
 
 job_paths = {
@@ -119,6 +124,7 @@ job_redis_keys = {
     JobType.SUMMARIZE: SUMMARIZED_CC_MTG_KEY,
     JobType.UPLOAD_TRANSCRIPT: TRANSCRIPT_UPLOADED_CC_MTG_KEY,
     JobType.UPLOAD_VIDEO: VIDEO_UPLOADED_CC_MTG_KEY,
+    JobType.PUBLISH_SUMMARY_PDF: SUMMARY_PDF_SHARED_CC_MTG_KEY,
 }
 
 

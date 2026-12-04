@@ -66,6 +66,13 @@ class MeetingType:
     def doc_link_key_template(self) -> str:
         return f"doc_link.{self.key}.{{meeting_key}}"
 
+    @property
+    def summary_pdf_link_key_template(self) -> str:
+        """The shareable Drive link to this meeting's summary PDF (the one posted to
+        Discord), mirrors ``transcript_link_key_template``, e.g.
+        ``summary_pdf_link.cc_mtg.<meeting_key>``."""
+        return f"summary_pdf_link.{self.key}.{{meeting_key}}"
+
     # --- filenames + media titles ---
     @property
     def file_stub(self) -> str:

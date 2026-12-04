@@ -7,6 +7,8 @@ same meeting types.
 
 import logging
 
+from src import settings
+from src.processors.publish_summary_pdf import SummaryPdfSharer
 from src.processors.update_wiki import WikiUpdater
 from src.processors.upload_docs import DocumentUploader
 from src.processors.upload_transcript import TranscriptUploader
@@ -53,6 +55,21 @@ class WikiPublisher(Publisher):
             WikiUpdater(source_type).process()
 
 
+class SummaryPdfPublisher(Publisher):
+    name = "publish_pdf"
+    destination = "summary_pdf"
+
+    def is_enabled(self) -> bool:
+        # Opt-in: this outward-facing stage (Drive + Discord) stays off until
+        # SUMMARY_PDF_ENABLED is set, and then still honours DISABLED_PUBLISHERS
+        # (including the "all" disk-only token) like every other destination.
+        return settings.SUMMARY_PDF_ENABLED and super().is_enabled()
+
+    def run(self) -> None:
+        for source_type in MEETING_TYPE_BY_SOURCE:
+            SummaryPdfSharer(source_type).process()
+
+
 # Registry keyed by stage name; the workflow dispatches through run_publisher.
 PUBLISHERS: dict[str, Publisher] = {
     publisher.name: publisher
@@ -61,6 +78,7 @@ PUBLISHERS: dict[str, Publisher] = {
         TranscriptUploadPublisher(),
         DocumentUploadPublisher(),
         WikiPublisher(),
+        SummaryPdfPublisher(),
     )
 }
 

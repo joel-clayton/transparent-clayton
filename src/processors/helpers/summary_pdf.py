@@ -1,0 +1,193 @@
+"""Render a meeting's section summaries into a shareable PDF (TRA-194).
+
+A self-contained, mobile-legible recap a resident can post to Facebook groups,
+WhatsApp threads or Nextdoor. Built from the canonical ``sections.json`` so it carries
+the same content as the wiki summary, plus a per-item "watch from here" deep link into
+the backup video and QR codes (video + online summary) for reshared or printed copies
+where tapped links don't survive. Every page carries an "unofficial, AI-generated"
+disclaimer pointing back to the official record.
+
+Pure-Python rendering (fpdf2 + segno), no native libraries, so it stays portable to a
+Pi. fpdf2's built-in fonts are latin-1, so :func:`_latin1` folds the handful of
+typographic characters the model emits down to that range (a vendored Unicode font for
+full fidelity is a follow-up). The render function is pure — it takes resolved data and
+URLs and returns PDF bytes — so it is testable without Redis, disk, or the wiki.
+"""
+
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass
+from typing import List, Mapping
+
+import segno
+from fpdf import FPDF
+from fpdf.enums import XPos, YPos
+
+from src.processors.helpers.enrich_links import format_hms, youtube_at
+from src.processors.helpers.section_summary import NOT_TAKEN_UP
+
+ACCENT = (11, 83, 148)  # headings + links
+INK = (33, 33, 33)
+MUTED = (110, 110, 110)
+RULE = (208, 208, 208)
+
+DISCLAIMER = (
+    "Unofficial, AI-generated summary - not the official record. "
+    "Official agendas, minutes, and video are at claytonca.gov. "
+    "Produced by Transparent Clayton."
+)
+
+# Typographic characters the section model emits -> latin-1-safe equivalents.
+_SANITIZE = {
+    "’": "'",
+    "‘": "'",
+    "“": '"',
+    "”": '"',
+    "–": "-",
+    "—": "-",
+    "…": "...",
+    " ": " ",
+    "▶": ">",
+}
+
+
+def _latin1(text: str) -> str:
+    """Fold text into the latin-1 range fpdf2's core fonts can render: swap the common
+    smart quotes/dashes/ellipsis, then replace anything still outside the range (a rare
+    non-latin name) with ``?`` rather than let fpdf2 raise."""
+    for bad, good in _SANITIZE.items():
+        text = text.replace(bad, good)
+    return text.encode("latin-1", "replace").decode("latin-1")
+
+
+@dataclass
+class PdfMeeting:
+    """Everything the renderer needs, already resolved by the caller."""
+
+    title: str
+    sections: List[Mapping]
+    video_url: str | None = None
+    summary_url: str | None = None
+    tldr: str | None = None  # filled by the TL;DR step (TRA-195); omitted when absent
+    generated_on: str = ""
+
+
+def _substantive(sections: List[Mapping]) -> List[Mapping]:
+    """Only the content items — drop procedural one-liners and items not taken up, the
+    same filter the TL;DR uses, so the public recap stays focused on what happened."""
+    return [
+        s
+        for s in sections
+        if not s.get("procedural") and str(s.get("summary", "")).strip() != NOT_TAKEN_UP
+    ]
+
+
+class _SummaryPDF(FPDF):
+    def footer(self) -> None:
+        self.set_y(-16)
+        self.set_font("Helvetica", "I", 7)
+        self.set_text_color(*MUTED)
+        self.multi_cell(0, 3.2, _latin1(DISCLAIMER), align="C")
+        self.set_y(-7)
+        self.cell(0, 4, f"Page {self.page_no()}/{{nb}}", align="C")
+
+
+def _qr_png(data: str, scale: int = 4) -> io.BytesIO:
+    buf = io.BytesIO()
+    segno.make(data, error="m").save(buf, kind="png", scale=scale, border=2)
+    buf.seek(0)
+    return buf
+
+
+def render_summary_pdf(meeting: PdfMeeting) -> bytes:
+    pdf = _SummaryPDF(format="Letter")
+    pdf.set_title(_latin1(meeting.title))
+    pdf.set_auto_page_break(auto=True, margin=24)
+    pdf.add_page()
+    epw = pdf.epw
+
+    # Masthead
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.set_text_color(*ACCENT)
+    pdf.multi_cell(0, 9, _latin1(meeting.title), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("Helvetica", "I", 10)
+    pdf.set_text_color(*MUTED)
+    sub = "Unofficial AI-generated summary"
+    if meeting.generated_on:
+        sub += f"  -  generated {meeting.generated_on}"
+    pdf.cell(0, 6, _latin1(sub), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(2)
+    pdf.set_draw_color(*RULE)
+    pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + epw, pdf.get_y())
+    pdf.ln(4)
+
+    # TL;DR block (TRA-195 fills this; the renderer just leaves room for it)
+    if meeting.tldr:
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.set_text_color(*ACCENT)
+        pdf.cell(0, 6, "In brief", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_font("Helvetica", "", 10)
+        pdf.set_text_color(*INK)
+        pdf.multi_cell(
+            0, 5, _latin1(meeting.tldr.strip()), new_x=XPos.LMARGIN, new_y=YPos.NEXT
+        )
+        pdf.ln(3)
+
+    # One block per content item
+    for s in _substantive(meeting.sections):
+        pdf.set_font("Helvetica", "B", 13)
+        pdf.set_text_color(*INK)
+        pdf.multi_cell(
+            0, 6.5, _latin1(str(s["agenda_item"])), new_x=XPos.LMARGIN, new_y=YPos.NEXT
+        )
+        t_start = s.get("t_start")
+        if meeting.video_url and t_start is not None:
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(*ACCENT)
+            pdf.cell(
+                0,
+                5,
+                _latin1(f"Watch from {format_hms(int(t_start))}"),
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+                link=youtube_at(meeting.video_url, int(t_start)),
+            )
+        pdf.set_font("Helvetica", "", 10.5)
+        pdf.set_text_color(*INK)
+        pdf.multi_cell(
+            0,
+            5,
+            _latin1(str(s["summary"]).strip()),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
+        pdf.ln(4)
+
+    # QR codes: video + online summary (skipped individually when a URL is missing)
+    qrs: list[tuple[str, str]] = []
+    for url, caption in (
+        (meeting.video_url, "Watch the full meeting"),
+        (meeting.summary_url, "Read the full summary online"),
+    ):
+        if url:
+            qrs.append((url, caption))
+    if qrs:
+        if pdf.get_y() > pdf.h - 58:
+            pdf.add_page()
+        pdf.set_draw_color(*RULE)
+        pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + epw, pdf.get_y())
+        pdf.ln(5)
+        y0 = pdf.get_y()
+        size = 26
+        col = epw / len(qrs)
+        for i, (url, caption) in enumerate(qrs):
+            x = pdf.l_margin + i * col
+            pdf.image(_qr_png(url), x=x, y=y0, w=size, h=size, link=url)
+            pdf.set_xy(x + size + 3, y0 + size / 2 - 5)
+            pdf.set_font("Helvetica", "", 9)
+            pdf.set_text_color(*MUTED)
+            pdf.multi_cell(col - size - 6, 4.5, _latin1(caption))
+        pdf.set_y(y0 + size + 4)
+
+    return bytes(pdf.output())

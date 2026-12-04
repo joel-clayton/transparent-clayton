@@ -17,6 +17,8 @@ LEGACY_SUMMARY_KEY = "legacy_summary"
 VIDEO_UPLOADED_KEY = "video_uploaded"
 TRANSCRIPT_UPLOADED_KEY = "transcript_uploaded"
 WIKI_UPDATED_KEY = "wiki_updated"
+# Summary PDF rendered, uploaded to Drive, and its link posted to Discord (TRA-194).
+SUMMARY_PDF_SHARED_KEY = "summary_pdf_shared"
 COMPLETED_KEY = "completed"
 # Asset-routing tracks (Phase 2): a meeting can be handled in stages, so each
 # asset track is recorded separately rather than one blanket "seen" flag.
@@ -53,9 +55,12 @@ LEGACY_SUMMARY_CC_MTG_KEY = f"{LEGACY_SUMMARY_KEY}.{CC_MTG_KEY}"
 VIDEO_UPLOADED_CC_MTG_KEY = f"{VIDEO_UPLOADED_KEY}.{CC_MTG_KEY}"
 TRANSCRIPT_UPLOADED_CC_MTG_KEY = f"{TRANSCRIPT_UPLOADED_KEY}.{CC_MTG_KEY}"
 WIKI_UPDATED_CC_MTG_KEY = f"{WIKI_UPDATED_KEY}.{CC_MTG_KEY}"
+SUMMARY_PDF_SHARED_CC_MTG_KEY = f"{SUMMARY_PDF_SHARED_KEY}.{CC_MTG_KEY}"
 COMPLETED_CC_MTG_KEY = f"{COMPLETED_KEY}.{CC_MTG_KEY}"
 VIDEO_LINK_CC_MTG_KEY_TEMPLATE = "video_link.cc_mtg.{meeting_key}.{part_num}"
 TRANSCRIPT_LINK_CC_MTG_KEY_TEMPLATE = "transcript_link.cc_mtg.{meeting_key}"
+# Per-meeting shareable Drive link to the summary PDF posted to Discord (TRA-194).
+SUMMARY_PDF_LINK_CC_MTG_KEY_TEMPLATE = "summary_pdf_link.cc_mtg.{meeting_key}"
 # Per-meeting Redis hash of {document label: durable Drive link} once archived.
 DOC_LINK_CC_MTG_KEY_TEMPLATE = "doc_link.cc_mtg.{meeting_key}"
 
