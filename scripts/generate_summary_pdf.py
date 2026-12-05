@@ -73,16 +73,20 @@ def main() -> None:
             print(f"  {key}: empty sections.json — skipped")
             continue
 
-        video_url = enricher._single_part_video_url(key)
-        meeting = build_pdf_meeting(
-            meeting_type, key, sections, video_url=video_url, generated_on=today
-        )
+        # build_pdf_meeting resolves the backup-video parts + transcript links itself.
+        meeting = build_pdf_meeting(meeting_type, key, sections, generated_on=today)
         out_path = os.path.join(
             args.out, _safe_filename(f"Clayton {meeting_type.display_name} {key}.pdf")
         )
         with open(out_path, "wb") as fh:
             fh.write(render_summary_pdf(meeting))
-        note = "" if video_url else "  (no single-part video: watch links omitted)"
+        n = len(meeting.video_parts or [])
+        if n == 0:
+            note = "  (no backup video: watch links/QR omitted)"
+        elif n == 1:
+            note = ""
+        else:
+            note = f"  ({n}-part video: per-item watch links omitted, parts linked)"
         print(f"  {key}: wrote {out_path}{note}")
 
 

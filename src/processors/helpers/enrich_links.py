@@ -14,9 +14,13 @@ wiki already converts it to MediaWiki external-link markup (see
 
 from __future__ import annotations
 
-from typing import List, Mapping
+from typing import List, Mapping, Optional, Sequence, Tuple
 
 from src.processors.helpers.section_summary import NOT_TAKEN_UP
+
+# One uploaded backup-video part: its URL and playback length in seconds (``None`` when
+# the duration hasn't been captured yet). Ordered lists of these drive multi-part links.
+VideoPart = Tuple[str, Optional[float]]
 
 # Labels for the per-section deep links; also human cues in the raw .md.
 _WATCH = "▶ Watch from"
@@ -39,10 +43,40 @@ def youtube_at(video_url: str, t_start: int) -> str:
     return f"{video_url}{sep}t={int(t_start)}s"
 
 
+def video_deep_link(parts: Sequence[VideoPart], t_start: int) -> Optional[str]:
+    """A YouTube deep link to meeting-global second ``t_start`` across a possibly
+    multi-part recording.
+
+    ``parts`` is the ordered ``(url, duration_seconds | None)`` per uploaded part. A
+    single-part meeting is just ``youtube_at(url, t_start)``; a multi-part one walks the
+    cumulative part durations to find the containing part and the local offset within
+    it (the transcript ``t_start`` is one meeting-wide timeline — audio is extracted
+    from the whole recording — and the parts are contiguous segments of it). Returns
+    ``None`` when there are no parts, or when a part *before* the target has no captured
+    duration (so the offset can't be located) — the caller then omits the per-item link.
+    The final part needs no duration: any offset at or past the last boundary lands in
+    it."""
+    if not parts or t_start is None or t_start < 0:
+        return None
+    if len(parts) == 1:
+        return youtube_at(parts[0][0], int(t_start))
+    cumulative = 0.0
+    for index, (url, duration) in enumerate(parts):
+        if index == len(parts) - 1:
+            return youtube_at(url, int(t_start - cumulative))
+        if duration is None:
+            return None
+        if t_start < cumulative + duration:
+            return youtube_at(url, int(t_start - cumulative))
+        cumulative += duration
+    return None
+
+
 def _section_block(
     section: Mapping,
-    video_url: str | None,
+    video_url: str | None = None,
     transcript_links: Mapping[int, str] | None = None,
+    video_links: Mapping[int, str] | None = None,
 ) -> str:
     """One section's ``.md`` block: the same ``## Item N: Title`` heading the summary
     stage emits, up to two stacked deep-link lines (watch-the-video, read-the-
@@ -59,9 +93,15 @@ def _section_block(
     taken = summary != NOT_TAKEN_UP
     t_start = section.get("t_start")
     link_lines = []
-    if taken and video_url and t_start is not None:
+    # Prefer an explicit per-item video deep link (multi-part aware, already carries its
+    # own offset); fall back to the single whole-meeting ``video_url`` + offset for a
+    # single-part meeting constructed the old way.
+    watch_url = (video_links or {}).get(number)
+    if watch_url is None and video_url and t_start is not None:
+        watch_url = youtube_at(video_url, t_start)
+    if taken and watch_url and t_start is not None:
         label = f"{_WATCH} {format_hms(t_start)}"
-        link_lines.append(f"[{label}]({youtube_at(video_url, t_start)})")
+        link_lines.append(f"[{label}]({watch_url})")
     transcript_url = (transcript_links or {}).get(number)
     if taken and transcript_url:
         link_lines.append(f"[{_READ}]({transcript_url})")
@@ -78,15 +118,22 @@ def _section_block(
 
 def assemble_enriched_markdown(
     sections: List[Mapping],
-    video_url: str | None,
+    video_url: str | None = None,
     transcript_links: Mapping[int, str] | None = None,
+    video_links: Mapping[int, str] | None = None,
 ) -> str:
-    """Stitch ``sections.json`` sections into the enriched wiki ``.md``. With no
-    ``video_url`` and no ``transcript_links`` this is byte-identical to the summary
-    stage's base ``.md`` (the enrichment is purely additive), so an un-enrichable
-    meeting loses nothing. ``transcript_links`` maps an ``item_index`` to that
-    section's transcript-Doc deep link."""
+    """Stitch ``sections.json`` sections into the enriched wiki ``.md``. With no video
+    and no ``transcript_links`` this is byte-identical to the summary stage's base
+    ``.md`` (the enrichment is purely additive), so an un-enrichable meeting loses
+    nothing. ``transcript_links`` maps an ``item_index`` to that section's transcript-Doc
+    deep link; ``video_links`` maps an ``item_index`` to that section's video deep link
+    (used for multi-part meetings, where each item resolves to a different part+offset).
+    ``video_url`` remains for the single-part case where one whole-meeting URL + the
+    section offset suffice."""
     return (
-        "\n\n".join(_section_block(s, video_url, transcript_links) for s in sections)
+        "\n\n".join(
+            _section_block(s, video_url, transcript_links, video_links)
+            for s in sections
+        )
         + "\n"
     )

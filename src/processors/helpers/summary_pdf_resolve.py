@@ -17,7 +17,9 @@ from celery_app import r
 from src.constants import DATE_FORMAT, DATETIME_FORMAT
 from src.meeting_types import MeetingType
 from src.processors.constants import NATURAL_DATE_FORMAT
+from src.processors.helpers.enrich_links import VideoPart, video_deep_link
 from src.processors.helpers.summary_pdf import PdfMeeting
+from src.processors.helpers.video_links import resolve_video_parts
 from src.settings import WIKI_PUBLIC_BASE
 from src.util import get_year_string_from_string
 
@@ -88,27 +90,49 @@ def build_pdf_meeting(
     meeting_type: MeetingType,
     meeting_key: str,
     sections: List[Mapping],
-    video_url: str | None,
     generated_on: str = "",
     tldr: str | None = None,
     transcript_links: Mapping[int, str] | None = None,
+    parts: List[VideoPart] | None = None,
 ) -> PdfMeeting:
     """Assemble the :class:`PdfMeeting` for one meeting from its resolved parts.
 
-    ``transcript_links`` (``{item_index: Doc deep link}``) defaults to a read-only
-    lookup of the enrich stage's stored anchors; a caller can pass an explicit mapping
-    (e.g. ``{}`` in a test) to stay off Redis."""
+    ``parts`` (ordered ``(url, duration | None)`` per uploaded video part) and
+    ``transcript_links`` (``{item_index: Doc deep link}``) each default to a read-only
+    Redis lookup; a caller can pass an explicit value (e.g. ``[]``/``{}`` in a test) to
+    stay off Redis. Per-item "watch from here" deep links are resolved for single- *and*
+    multi-part meetings via :func:`video_deep_link` (a multi-part item maps to its part +
+    offset using the captured durations; an item that can't be placed is omitted). The
+    ordered part URLs (``video_parts``) drive the whole-meeting QR + "watch part N"
+    links, and ``video_url`` is the single-part convenience the renderer falls back to
+    when no explicit per-item link is present."""
     # Imported here (not at module scope) to avoid an import cycle: update_wiki pulls
     # in the publisher registry, which pulls in this module.
     from src.processors.update_wiki import _humanize_meeting_key
 
+    if parts is None:
+        parts = resolve_video_parts(meeting_type, meeting_key)
     if transcript_links is None:
         transcript_links = resolve_transcript_links(meeting_type, meeting_key)
+
+    urls = [url for url, _ in parts]
+    item_video_links: Dict[int, str] = {}
+    for section in sections:
+        item = section.get("item_index")
+        t_start = section.get("t_start")
+        if item is None or t_start is None:
+            continue
+        link = video_deep_link(parts, int(t_start))
+        if link:
+            item_video_links[int(item)] = link
+
     human = _humanize_meeting_key(meeting_key)
     return PdfMeeting(
         title=f"Clayton {meeting_type.display_name} - {human}",
         sections=sections,
-        video_url=video_url,
+        video_url=urls[0] if len(urls) == 1 else None,
+        video_parts=urls,
+        item_video_links=item_video_links,
         summary_url=summary_public_url(meeting_type, meeting_key),
         transcript_links=transcript_links,
         tldr=tldr,

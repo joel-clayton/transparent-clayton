@@ -334,6 +334,26 @@ class VideoUploader(Processor):
 
         return None
 
+    def _record_video_duration(self, title: str, filepath: str) -> None:
+        """Best-effort: probe the just-uploaded part's local playback length and store
+        it next to its ``video_link`` (same meeting_key + part_num), so a multi-part
+        meeting's transcript timestamps can later be mapped to the right part + offset
+        (TRA-201). Keyed off ``title`` exactly as ``update_video_links_in_redis`` keys
+        the link, so the two always line up. Never fails the upload."""
+        try:
+            import ffmpeg
+
+            duration = float(ffmpeg.probe(filepath)["format"]["duration"])
+            key = self.meeting_type.video_duration_key_template.format(
+                meeting_key=get_date_or_datetime_string_from_string(title),
+                part_num=get_part_num_from_string(title),
+            )
+            r.set(key, duration)
+        except Exception:
+            self.logger.warning(
+                "Could not record video duration for %r", title, exc_info=True
+            )
+
     def update_video_links_in_redis(self, video_ids: dict[str, str]) -> None:
         for title, video_id in video_ids.items():
             meeting_key = get_date_or_datetime_string_from_string(title)
@@ -494,6 +514,7 @@ class VideoUploader(Processor):
             if not video_id:
                 raise Exception("No Video ID returned")
             self.add_video_to_playlist(playlist_id, video_id)
+            self._record_video_duration(str(options["title"]), date)
         except HttpError as e:
             # Do NOT report success on a failed upload (e.g. hitting YouTube's
             # daily upload limit). Previously the error was swallowed here and the
