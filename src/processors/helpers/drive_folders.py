@@ -31,6 +31,7 @@ def escape_drive_query_value(value: str) -> str:
 # name, e.g. "City Council Meeting 2026-05-26 07:00 PM - Transcript".
 ASSET_SEP = " - "
 TRANSCRIPT_ASSET = "Transcript"
+SUMMARY_PDF_ASSET = "Summary"
 
 
 def _display_datetime(meeting_key: str) -> str:
@@ -53,6 +54,16 @@ def transcript_file_name(meeting_type: MeetingType, meeting_key: str) -> str:
     "City Council Meeting 2026-05-26 07:00 PM - Transcript"."""
     return (
         f"{meeting_folder_name(meeting_type, meeting_key)}{ASSET_SEP}{TRANSCRIPT_ASSET}"
+    )
+
+
+def summary_pdf_file_name(meeting_type: MeetingType, meeting_key: str) -> str:
+    """Drive name for a meeting's shareable summary PDF, type-tagged like the
+    transcript so it is verifiable by name, e.g.
+    "City Council Meeting 2026-05-26 07:00 PM - Summary.pdf"."""
+    return (
+        f"{meeting_folder_name(meeting_type, meeting_key)}"
+        f"{ASSET_SEP}{SUMMARY_PDF_ASSET}.pdf"
     )
 
 

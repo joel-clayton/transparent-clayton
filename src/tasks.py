@@ -213,6 +213,11 @@ def update_cc_mtg_wiki() -> None:
 
 
 @app.task
+def publish_cc_meeting_summary_pdf() -> None:
+    run_publisher("publish_pdf")
+
+
+@app.task
 def notify_success() -> None:
     logger.info("Completed processing 🎉")
 
@@ -259,6 +264,11 @@ _STAGES: list[tuple[Any, str | None]] = [
     # summarize and the wiki; always-on, degrades to a pass-through flag.
     (enrich_cc_meeting, None),
     (update_cc_mtg_wiki, "update_wiki"),
+    # After the wiki page is live (the PDF's "read online" link/QR resolves),
+    # render the shareable summary PDF, upload it to Drive, and post the link to
+    # Discord. Opt-in publisher (SUMMARY_PDF_ENABLED) — dropped from the chain when
+    # disabled, like any destination.
+    (publish_cc_meeting_summary_pdf, "publish_pdf"),
     (notify_success, None),
 ]
 

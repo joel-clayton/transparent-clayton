@@ -58,6 +58,9 @@ SUMMARIES_DIR = os.path.join(STORAGE_ROOT, "Summaries") + os.sep
 # on-disk store is canonical — independent of whether they are also published to
 # Google Drive. One folder per meeting under here.
 DOCUMENTS_DIR = os.path.join(STORAGE_ROOT, "Documents") + os.sep
+# Shareable summary PDFs (TRA-194), one per meeting; written here before upload so
+# the disk-only install still produces them.
+PDFS_DIR = os.path.join(STORAGE_ROOT, "SummaryPDFs") + os.sep
 
 # Local Ollama server + the model built from Modelfile-Summarizer, for LLM meeting
 # summaries (TRA-176). Env-overridable so another deployment can point elsewhere.
@@ -139,6 +142,23 @@ DISABLED_PUBLISHERS = {
     for name in os.environ.get("DISABLED_PUBLISHERS", "").split(",")
     if name.strip()
 }
+
+# The summary-PDF publisher (render -> Drive -> Discord) is a new outward-facing
+# stage, so unlike every other destination it is OFF by default: it runs only when
+# SUMMARY_PDF_ENABLED is truthy (and, like any destination, still honours
+# DISABLED_PUBLISHERS / the "all" disk-only token). Flip this on once a manual run
+# has been eyeballed. See src/processors/publish_summary_pdf.py.
+SUMMARY_PDF_ENABLED = os.environ.get("SUMMARY_PDF_ENABLED", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+# Public base URL of the wiki, used only to build the "read the full summary
+# online" QR/link printed in the PDF; override per deployment.
+WIKI_PUBLIC_BASE = os.environ.get(
+    "WIKI_PUBLIC_BASE", "https://www.transparent-clayton.com/wiki"
+)
 
 
 # --- Google Drive parent folders --------------------------------------------
