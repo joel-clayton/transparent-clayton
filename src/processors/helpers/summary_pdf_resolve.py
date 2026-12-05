@@ -51,6 +51,32 @@ def summary_public_url(meeting_type: MeetingType, meeting_key: str) -> str | Non
     return f"{WIKI_PUBLIC_BASE}/{page.replace(' ', '_')}#{anchor.replace(' ', '_')}"
 
 
+def video_part_urls(meeting_type: MeetingType, meeting_key: str) -> List[str]:
+    """The meeting's backup video URLs, ordered by part number (``video_link.<type>.
+    <key>.<part>``). One entry for a single-part meeting, several for a meeting recorded
+    in parts, and ``[]`` for one with no video yet. Best-effort/read-only — any Redis
+    hiccup yields ``[]`` (the PDF's video links are additive, like the transcript ones).
+    """
+    try:
+        pattern = f"video_link.{meeting_type.key}.{meeting_key}.*"
+        by_part: Dict[int, str] = {}
+        for key in r.scan_iter(match=pattern):
+            key_s = key.decode("utf-8") if isinstance(key, bytes) else key
+            try:
+                part = int(key_s.rsplit(".", 1)[1])
+            except (IndexError, ValueError):
+                continue
+            value = r.get(key)
+            if value:
+                by_part[part] = (
+                    value.decode("utf-8") if isinstance(value, bytes) else value
+                )
+        return [by_part[p] for p in sorted(by_part)]
+    except Exception:
+        logger.warning("Video links skipped for %s", meeting_key, exc_info=True)
+        return []
+
+
 def resolve_transcript_links(
     meeting_type: MeetingType, meeting_key: str
 ) -> Dict[int, str]:
@@ -88,27 +114,34 @@ def build_pdf_meeting(
     meeting_type: MeetingType,
     meeting_key: str,
     sections: List[Mapping],
-    video_url: str | None,
     generated_on: str = "",
     tldr: str | None = None,
     transcript_links: Mapping[int, str] | None = None,
+    video_parts: List[str] | None = None,
 ) -> PdfMeeting:
     """Assemble the :class:`PdfMeeting` for one meeting from its resolved parts.
 
-    ``transcript_links`` (``{item_index: Doc deep link}``) defaults to a read-only
-    lookup of the enrich stage's stored anchors; a caller can pass an explicit mapping
-    (e.g. ``{}`` in a test) to stay off Redis."""
+    ``video_parts`` (ordered backup-video URLs) and ``transcript_links`` (``{item_index:
+    Doc deep link}``) each default to a read-only Redis lookup; a caller can pass an
+    explicit value (e.g. ``[]``/``{}`` in a test) to stay off Redis. The per-item
+    "watch from here" deep links need a single-video timeline, so ``video_url`` is set
+    only for a single-part meeting; a multi-part meeting carries its parts in
+    ``video_parts`` (linked whole, no per-item offsets — that needs per-part durations
+    we don't store) and leaves ``video_url`` ``None``."""
     # Imported here (not at module scope) to avoid an import cycle: update_wiki pulls
     # in the publisher registry, which pulls in this module.
     from src.processors.update_wiki import _humanize_meeting_key
 
+    if video_parts is None:
+        video_parts = video_part_urls(meeting_type, meeting_key)
     if transcript_links is None:
         transcript_links = resolve_transcript_links(meeting_type, meeting_key)
     human = _humanize_meeting_key(meeting_key)
     return PdfMeeting(
         title=f"Clayton {meeting_type.display_name} - {human}",
         sections=sections,
-        video_url=video_url,
+        video_url=video_parts[0] if len(video_parts) == 1 else None,
+        video_parts=video_parts,
         summary_url=summary_public_url(meeting_type, meeting_key),
         transcript_links=transcript_links,
         tldr=tldr,

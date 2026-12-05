@@ -69,7 +69,12 @@ class PdfMeeting:
 
     title: str
     sections: List[Mapping]
+    # Single-video timeline for the per-item "Watch from HH:MM:SS" deep links; set only
+    # for a single-part meeting (a multi-part one can't map a global offset to a part).
     video_url: str | None = None
+    # All backup-video URLs in order; drives the "watch the meeting" QR + part links.
+    # None falls back to [video_url] so a directly-constructed single-video meeting works.
+    video_parts: List[str] | None = None
     summary_url: str | None = None
     # {item_index: transcript-Doc deep link}; the per-item "Read the transcript" links,
     # same form the wiki summary carries. Empty/missing for an un-enriched meeting.
@@ -190,10 +195,25 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
         )
         pdf.ln(4)
 
-    # QR codes: video + online summary (skipped individually when a URL is missing)
+    # The backup-video URLs: an explicit parts list, else the single video_url (so a
+    # directly-constructed single-video meeting still gets a QR).
+    parts = (
+        list(meeting.video_parts)
+        if meeting.video_parts is not None
+        else ([meeting.video_url] if meeting.video_url else [])
+    )
+
+    # QR codes: video (part 1 for a multi-part meeting) + online summary. Always at most
+    # two QRs so the row stays legible; extra video parts become tappable links below.
+    n_parts = len(parts)
+    video_caption = (
+        "Watch the full meeting"
+        if n_parts <= 1
+        else f"Watch the meeting - part 1 of {n_parts}"
+    )
     qrs: list[tuple[str, str]] = []
     for url, caption in (
-        (meeting.video_url, "Watch the full meeting"),
+        (parts[0] if parts else None, video_caption),
         (meeting.summary_url, "Read the full summary online"),
     ):
         if url:
@@ -215,5 +235,29 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
             pdf.set_text_color(*MUTED)
             pdf.multi_cell(col - size - 6, 4.5, _latin1(caption))
         pdf.set_y(y0 + size + 4)
+
+    # A multi-part meeting has no single "full meeting" video, so the remaining parts
+    # (2..N) are listed as tappable links beneath the QR row (part 1 is the QR above).
+    if n_parts > 1:
+        pdf.ln(1)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_text_color(*MUTED)
+        pdf.cell(
+            0,
+            5,
+            _latin1(f"This meeting was recorded in {n_parts} parts:"),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
+        pdf.set_text_color(*ACCENT)
+        for i, url in enumerate(parts[1:], start=2):
+            pdf.cell(
+                0,
+                5,
+                _latin1(f"Watch part {i} of {n_parts}"),
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+                link=url,
+            )
 
     return bytes(pdf.output())

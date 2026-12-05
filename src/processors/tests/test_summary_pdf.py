@@ -122,6 +122,29 @@ class TestRender(unittest.TestCase):
         )
         self.assertNotIn("Read the transcript", without)
 
+    def test_multi_part_meeting_links_every_part_and_omits_item_deep_links(self):
+        parts = [
+            "https://www.youtube.com/watch?v=p1",
+            "https://www.youtube.com/watch?v=p2",
+            "https://www.youtube.com/watch?v=p3",
+        ]
+        data = render_summary_pdf(
+            PdfMeeting(
+                title="m",
+                sections=_sections(),
+                video_parts=parts,  # multi-part: video_url is None
+                summary_url="https://example.org/s",
+            )
+        )
+        text, uris = _text_and_uris(data)
+        # No per-item "Watch from" deep links (can't map a global offset to a part)…
+        self.assertNotIn("Watch from", text)
+        self.assertFalse(any("&t=" in u for u in uris))
+        # …but every part is reachable: part 1 via QR, parts 2/3 as tappable links.
+        self.assertIn("recorded in 3 parts", text)
+        for p in parts:
+            self.assertIn(p, uris)
+
     def test_tldr_block_rendered_when_present(self):
         data = render_summary_pdf(
             PdfMeeting(
