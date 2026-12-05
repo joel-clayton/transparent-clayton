@@ -17,7 +17,7 @@ from celery_app import r
 from src.constants import DATE_FORMAT, DATETIME_FORMAT
 from src.meeting_types import MeetingType
 from src.processors.constants import NATURAL_DATE_FORMAT
-from src.processors.helpers.enrich_links import VideoPart, video_deep_link
+from src.processors.helpers.enrich_links import VideoPart, build_item_video_links
 from src.processors.helpers.summary_pdf import PdfMeeting
 from src.processors.helpers.video_links import resolve_video_parts
 from src.settings import WIKI_PUBLIC_BASE
@@ -116,15 +116,7 @@ def build_pdf_meeting(
         transcript_links = resolve_transcript_links(meeting_type, meeting_key)
 
     urls = [url for url, _ in parts]
-    item_video_links: Dict[int, str] = {}
-    for section in sections:
-        item = section.get("item_index")
-        t_start = section.get("t_start")
-        if item is None or t_start is None:
-            continue
-        link = video_deep_link(parts, int(t_start))
-        if link:
-            item_video_links[int(item)] = link
+    item_video_links = build_item_video_links(parts, sections)
 
     human = _humanize_meeting_key(meeting_key)
     return PdfMeeting(

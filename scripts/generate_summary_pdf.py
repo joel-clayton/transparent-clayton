@@ -85,8 +85,10 @@ def main() -> None:
             note = "  (no backup video: watch links/QR omitted)"
         elif n == 1:
             note = ""
+        elif meeting.item_video_links:
+            note = f"  ({n}-part video: per-item watch links mapped)"
         else:
-            note = f"  ({n}-part video: per-item watch links omitted, parts linked)"
+            note = f"  ({n}-part video: parts linked; per-item links need durations)"
         print(f"  {key}: wrote {out_path}{note}")
 
 

@@ -39,6 +39,29 @@ class TestVideoDeepLink(unittest.TestCase):
         self.assertEqual(video_deep_link([(P1, 100.0), (P2, None)], 130), f"{P2}&t=30s")
 
 
+class TestBuildItemVideoLinks(unittest.TestCase):
+    def test_maps_taken_items_and_skips_not_taken_up_and_timestampless(self):
+        from src.processors.helpers.enrich_links import build_item_video_links
+
+        sections = [
+            {"item_index": 1, "summary": "took place", "t_start": 50},
+            {"item_index": 2, "summary": NOT_TAKEN_UP, "t_start": 130},  # skipped
+            {"item_index": 3, "summary": "no timestamp"},  # skipped (no t_start)
+        ]
+        parts = [(P1, 100.0), (P2, None)]
+        self.assertEqual(build_item_video_links(parts, sections), {1: f"{P1}&t=50s"})
+
+    def test_empty_without_parts(self):
+        from src.processors.helpers.enrich_links import build_item_video_links
+
+        self.assertEqual(
+            build_item_video_links(
+                [], [{"item_index": 1, "summary": "x", "t_start": 1}]
+            ),
+            {},
+        )
+
+
 def _section(index, title, summary, t_start, keywords=None):
     return {
         "item_index": index,
