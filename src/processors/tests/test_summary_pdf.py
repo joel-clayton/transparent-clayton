@@ -145,6 +145,25 @@ class TestRender(unittest.TestCase):
         for p in parts:
             self.assertIn(p, uris)
 
+    def test_multi_part_per_item_deep_links_render_from_item_video_links(self):
+        # A multi-part meeting now gets per-item "Watch from" links too, each pointing
+        # into the right part at its local offset (resolved upstream via durations).
+        deep = "https://www.youtube.com/watch?v=p2&t=30s"
+        data = render_summary_pdf(
+            PdfMeeting(
+                title="m",
+                sections=_sections(),
+                video_parts=[
+                    "https://www.youtube.com/watch?v=p1",
+                    "https://www.youtube.com/watch?v=p2",
+                ],
+                item_video_links={9: deep},  # item 9 is the substantive one
+            )
+        )
+        text, uris = _text_and_uris(data)
+        self.assertIn("Watch from", text)
+        self.assertIn(deep, uris)
+
     def test_tldr_block_rendered_when_present(self):
         data = render_summary_pdf(
             PdfMeeting(

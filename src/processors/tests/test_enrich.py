@@ -25,29 +25,44 @@ class TestEnricherWorklist(unittest.TestCase):
             r_mock.hkeys.assert_called_once_with(e.redis_key)
 
 
-class TestSinglePartVideoUrl(unittest.TestCase):
-    def test_returns_the_url_for_exactly_one_part(self):
+P1 = "https://www.youtube.com/watch?v=p1"
+P2 = "https://www.youtube.com/watch?v=p2"
+
+
+class TestVideoLinks(unittest.TestCase):
+    def test_single_part_links_each_item_at_its_offset(self):
         e = Enricher(SourceType.CITY_COUNCIL_MEETING)
-        with patch.object(enrich, "r") as r_mock:
-            r_mock.scan_iter.return_value = [f"video_link.cc_mtg.{NEW}.1"]
-            r_mock.get.return_value = VIDEO.encode("utf-8")
-            self.assertEqual(e._single_part_video_url(NEW), VIDEO)
+        secs = [{"item_index": 3, "summary": "y", "t_start": 64}]
+        with patch.object(enrich, "resolve_video_parts", return_value=[(VIDEO, None)]):
+            self.assertEqual(e._video_links(NEW, secs), {3: f"{VIDEO}&t=64s"})
 
     def test_none_for_no_video(self):
         e = Enricher(SourceType.CITY_COUNCIL_MEETING)
-        with patch.object(enrich, "r") as r_mock:
-            r_mock.scan_iter.return_value = []
-            self.assertIsNone(e._single_part_video_url(NEW))
+        secs = [{"item_index": 1, "summary": "y", "t_start": 1}]
+        with patch.object(enrich, "resolve_video_parts", return_value=[]):
+            self.assertEqual(e._video_links(NEW, secs), {})
 
-    def test_none_for_multi_part(self):
-        # Multi-part per-part offset mapping is a later increment, so skip the link.
+    def test_multi_part_maps_each_item_to_its_part_and_offset(self):
+        # part 1 is 100s long; an item at t=130 lands in part 2 at local offset 30.
         e = Enricher(SourceType.CITY_COUNCIL_MEETING)
-        with patch.object(enrich, "r") as r_mock:
-            r_mock.scan_iter.return_value = [
-                f"video_link.cc_mtg.{NEW}.1",
-                f"video_link.cc_mtg.{NEW}.2",
-            ]
-            self.assertIsNone(e._single_part_video_url(NEW))
+        parts = [(P1, 100.0), (P2, None)]
+        secs = [
+            {"item_index": 1, "summary": "a", "t_start": 50},
+            {"item_index": 2, "summary": "b", "t_start": 130},
+        ]
+        with patch.object(enrich, "resolve_video_parts", return_value=parts):
+            self.assertEqual(
+                e._video_links(NEW, secs),
+                {1: f"{P1}&t=50s", 2: f"{P2}&t=30s"},
+            )
+
+    def test_skips_items_not_taken_up(self):
+        from src.processors.helpers.section_summary import NOT_TAKEN_UP
+
+        e = Enricher(SourceType.CITY_COUNCIL_MEETING)
+        secs = [{"item_index": 7, "summary": NOT_TAKEN_UP, "t_start": 10}]
+        with patch.object(enrich, "resolve_video_parts", return_value=[(VIDEO, None)]):
+            self.assertEqual(e._video_links(NEW, secs), {})
 
 
 class TestProcessForDate(unittest.TestCase):
@@ -82,7 +97,7 @@ class TestProcessForDate(unittest.TestCase):
         with (
             patch.object(enrich.os.path, "exists", return_value=True),
             patch("builtins.open", mock_open(read_data=payload)),
-            patch.object(e, "_single_part_video_url", return_value=VIDEO),
+            patch.object(e, "_video_links", return_value={3: f"{VIDEO}&t=64s"}),
             patch.object(e, "_atomic_write") as write,
             patch.object(enrich, "r") as r_mock,
         ):
@@ -122,7 +137,7 @@ class TestProcessForDate(unittest.TestCase):
         with (
             patch.object(enrich.os.path, "exists", return_value=True),
             patch("builtins.open", mock_open(read_data=payload)),
-            patch.object(e, "_single_part_video_url", return_value=None),
+            patch.object(e, "_video_links", return_value={}),
             patch.object(e, "_atomic_write") as write,
             patch.object(enrich, "r") as r_mock,
         ):
@@ -176,7 +191,7 @@ class TestTranscriptLinks(unittest.TestCase):
         with (
             patch.object(enrich.os.path, "exists", return_value=True),
             patch("builtins.open", mock_open(read_data=payload)),
-            patch.object(e, "_single_part_video_url", return_value=None),
+            patch.object(e, "_video_links", return_value={}),
             patch.object(
                 e, "_transcript_links", return_value={3: f"{DOC}#heading=h.xyz"}
             ),

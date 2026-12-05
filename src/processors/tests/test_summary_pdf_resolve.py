@@ -55,49 +55,55 @@ class TestResolveTranscriptLinks(unittest.TestCase):
             self.assertEqual(mod.resolve_transcript_links(CC, KEY), {})
 
 
-class TestVideoPartUrls(unittest.TestCase):
-    def test_returns_urls_ordered_by_part_number(self):
-        with patch.object(mod, "r") as r_mock:
-            # scan_iter yields keys out of order; the result must be part-ordered.
-            r_mock.scan_iter.return_value = [
-                b"video_link.cc_mtg.K.2",
-                b"video_link.cc_mtg.K.1",
-                b"video_link.cc_mtg.K.3",
-            ]
-            r_mock.get.side_effect = lambda k: {
-                b"video_link.cc_mtg.K.1": b"u1",
-                b"video_link.cc_mtg.K.2": b"u2",
-                b"video_link.cc_mtg.K.3": b"u3",
-            }[k]
-            self.assertEqual(mod.video_part_urls(CC, "K"), ["u1", "u2", "u3"])
-
-    def test_empty_when_no_parts_or_on_error(self):
-        with patch.object(mod, "r") as r_mock:
-            r_mock.scan_iter.return_value = []
-            self.assertEqual(mod.video_part_urls(CC, "K"), [])
-        with patch.object(mod, "r") as r_mock:
-            r_mock.scan_iter.side_effect = RuntimeError("redis down")
-            self.assertEqual(mod.video_part_urls(CC, "K"), [])
-
-
 class TestBuildPdfMeetingVideo(unittest.TestCase):
-    def test_single_part_sets_video_url_for_item_links(self):
+    def test_single_part_sets_video_url_and_per_item_links(self):
         m = mod.build_pdf_meeting(
-            CC, KEY, sections=[], video_parts=["only"], transcript_links={}
+            CC,
+            KEY,
+            sections=[{"item_index": 3, "summary": "y", "t_start": 64}],
+            parts=[("https://www.youtube.com/watch?v=only", None)],
+            transcript_links={},
         )
-        self.assertEqual(m.video_url, "only")  # drives per-item "Watch from"
-        self.assertEqual(m.video_parts, ["only"])
+        self.assertEqual(m.video_url, "https://www.youtube.com/watch?v=only")
+        self.assertEqual(m.video_parts, ["https://www.youtube.com/watch?v=only"])
+        self.assertEqual(
+            m.item_video_links, {3: "https://www.youtube.com/watch?v=only&t=64s"}
+        )
 
-    def test_multi_part_leaves_video_url_none_but_keeps_parts(self):
+    def test_multi_part_maps_items_to_part_offsets_and_keeps_urls(self):
+        # part 1 is 100s; item at t=130 lands in part 2 at offset 30.
         m = mod.build_pdf_meeting(
-            CC, KEY, sections=[], video_parts=["p1", "p2"], transcript_links={}
+            CC,
+            KEY,
+            sections=[
+                {"item_index": 1, "summary": "a", "t_start": 50},
+                {"item_index": 2, "summary": "b", "t_start": 130},
+            ],
+            parts=[
+                ("https://www.youtube.com/watch?v=p1", 100.0),
+                ("https://www.youtube.com/watch?v=p2", None),
+            ],
+            transcript_links={},
         )
-        self.assertIsNone(m.video_url)  # can't map a global offset to a part
-        self.assertEqual(m.video_parts, ["p1", "p2"])
+        self.assertIsNone(m.video_url)  # multi-part: no single whole-meeting URL
+        self.assertEqual(
+            m.video_parts,
+            [
+                "https://www.youtube.com/watch?v=p1",
+                "https://www.youtube.com/watch?v=p2",
+            ],
+        )
+        self.assertEqual(
+            m.item_video_links,
+            {
+                1: "https://www.youtube.com/watch?v=p1&t=50s",
+                2: "https://www.youtube.com/watch?v=p2&t=30s",
+            },
+        )
 
-    def test_auto_resolves_video_parts_and_transcript_links(self):
+    def test_auto_resolves_parts_and_transcript_links(self):
         with (
-            patch.object(mod, "video_part_urls", return_value=["v"]) as vp,
+            patch.object(mod, "resolve_video_parts", return_value=[("v", None)]) as vp,
             patch.object(mod, "resolve_transcript_links", return_value={3: "u"}) as tl,
         ):
             m = mod.build_pdf_meeting(CC, KEY, sections=[])
@@ -116,7 +122,7 @@ class TestRenderTolerance(unittest.TestCase):
             CC,
             KEY,
             sections=[{"item_index": 2, "t_start": 10}],
-            video_parts=[],
+            parts=[],
             transcript_links={},
         )
         data = render_summary_pdf(meeting)

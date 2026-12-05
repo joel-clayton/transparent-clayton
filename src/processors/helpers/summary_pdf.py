@@ -75,6 +75,10 @@ class PdfMeeting:
     # All backup-video URLs in order; drives the "watch the meeting" QR + part links.
     # None falls back to [video_url] so a directly-constructed single-video meeting works.
     video_parts: List[str] | None = None
+    # {item_index: full video deep link} — per-item "Watch from HH:MM:SS". Works for
+    # multi-part meetings (each item resolves to its own part + offset); when absent the
+    # renderer falls back to video_url + the section offset (single-part meetings).
+    item_video_links: Mapping[int, str] | None = None
     summary_url: str | None = None
     # {item_index: transcript-Doc deep link}; the per-item "Read the transcript" links,
     # same form the wiki summary carries. Empty/missing for an un-enriched meeting.
@@ -156,7 +160,17 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
             new_y=YPos.NEXT,
         )
         t_start = s.get("t_start")
-        if meeting.video_url and t_start is not None:
+        # Prefer an explicit per-item deep link (multi-part aware); else the single-part
+        # fallback of video_url + this section's offset.
+        item_index = s.get("item_index")
+        watch_url = (
+            (meeting.item_video_links or {}).get(item_index)
+            if item_index is not None
+            else None
+        )
+        if watch_url is None and meeting.video_url and t_start is not None:
+            watch_url = youtube_at(meeting.video_url, int(t_start))
+        if watch_url and t_start is not None:
             pdf.set_font("Helvetica", "", 9)
             pdf.set_text_color(*ACCENT)
             pdf.cell(
@@ -165,7 +179,7 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
                 _latin1(f"Watch from {format_hms(int(t_start))}"),
                 new_x=XPos.LMARGIN,
                 new_y=YPos.NEXT,
-                link=youtube_at(meeting.video_url, int(t_start)),
+                link=watch_url,
             )
         item_index = s.get("item_index")
         transcript_url = (
