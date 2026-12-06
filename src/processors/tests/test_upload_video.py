@@ -306,26 +306,43 @@ class TestUploadChunkSize(unittest.TestCase):
 
 
 class TestResumableUploadErrorReset(unittest.TestCase):
-    def test_transient_error_on_one_chunk_does_not_abort_the_whole_upload(self):
-        # Chunked upload: a transient error on an early chunk must not make every
-        # later (successful) chunk re-enter the retry branch and exhaust MAX_RETRIES
-        # into exit(). One blip, then many good chunks, must still return the id.
+    def test_stale_error_does_not_re_trigger_on_later_good_chunks(self):
+        # One transient error, then many good chunks: `error` must be cleared per chunk
+        # so the good chunks don't keep re-entering the retry branch and exit().
         from src.processors.upload_video import MAX_RETRIES
 
         uploader = make_uploader(VideoUploader)
-        good_chunks = [(MagicMock(), None)] * (MAX_RETRIES + 5)
         request = MagicMock()
         request.next_chunk.side_effect = (
-            [IOError("transient blip")]  # retriable error on the first chunk
-            + good_chunks  # many successful chunks after it
-            + [(MagicMock(), {"id": "vid123"})]  # final chunk carries the id
+            [IOError("transient blip")]
+            + [(MagicMock(), None)] * (MAX_RETRIES + 5)
+            + [(MagicMock(), {"id": "vid123"})]
         )
         with (
             patch("src.processors.upload_video.time.sleep"),
             patch("src.processors.upload_video.random.random", return_value=0),
         ):
-            video_id = uploader.resumable_upload(request)
-        self.assertEqual(video_id, "vid123")
+            self.assertEqual(uploader.resumable_upload(request), "vid123")
+
+    def test_non_consecutive_blips_do_not_exhaust_the_retry_budget(self):
+        # Many transient errors, EACH followed by a successful chunk, across a large
+        # upload. retry must reset on success so MAX_RETRIES caps consecutive failures,
+        # not total blips over a steadily-progressing multi-chunk upload.
+        from src.processors.upload_video import MAX_RETRIES
+
+        uploader = make_uploader(VideoUploader)
+        request = MagicMock()
+        # (MAX_RETRIES + 3) errors total, none back-to-back -> would exit() without reset.
+        interleaved: list = []
+        for _ in range(MAX_RETRIES + 3):
+            interleaved.append(IOError("transient blip"))
+            interleaved.append((MagicMock(), None))
+        request.next_chunk.side_effect = interleaved + [(MagicMock(), {"id": "vid123"})]
+        with (
+            patch("src.processors.upload_video.time.sleep"),
+            patch("src.processors.upload_video.random.random", return_value=0),
+        ):
+            self.assertEqual(uploader.resumable_upload(request), "vid123")
 
 
 class TestRecordVideoDuration(unittest.TestCase):

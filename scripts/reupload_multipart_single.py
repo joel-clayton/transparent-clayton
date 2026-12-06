@@ -209,28 +209,39 @@ def main() -> None:
                 print(f"    ! part {p}: retire failed ({exc}) — aborting this meeting")
                 break
         else:
-            # 3. Upload the single file; repoint the link to it.
-            uploader.process_for_date(single)
+            # 3. Upload the single file; repoint the link to it. process_for_date
+            #    RAISES on failure (HttpError, or "No Video ID returned") — catch it so
+            #    an upload that fails after the old parts are already retired prints the
+            #    restore guidance instead of crashing the whole run with a traceback.
+            try:
+                uploader.process_for_date(single)
+            except Exception as exc:  # noqa: BLE001
+                print(f"    ! upload raised after retiring old parts ({exc})")
+                uploader.last_uploaded_video_id = None
             new_id = uploader.last_uploaded_video_id
             if not new_id:
                 print(
-                    "    ! upload returned no id AFTER retiring old parts — meeting has "
-                    "no live video. Restore via reupload_old_title.* (relist each old "
-                    "part + rename it back), then re-run."
+                    "    ! no live video for this meeting (upload failed AFTER retiring "
+                    "old parts). Restore via reupload_old_title.* (relist each old part "
+                    "+ rename it back), then re-run."
                 )
                 continue
             r.set(
                 mt.video_link_key_template.format(meeting_key=meeting_key, part_num=1),
                 VIDEO_LINK_TEMPLATE.format(new_id),
             )
-            # 4. Delete the now-stale multi-part keys.
+            # 4. Delete the now-stale multi-part keys. Skip part 1 entirely: its
+            #    video_link was just repointed to the new single, and process_for_date
+            #    just wrote video_duration.<key>.1 for that single ("… - 000" -> part 1),
+            #    so deleting it would clobber the fresh value.
             for p in part_nums:
-                if p != 1:
-                    r.delete(
-                        mt.video_link_key_template.format(
-                            meeting_key=meeting_key, part_num=p
-                        )
+                if p == 1:
+                    continue
+                r.delete(
+                    mt.video_link_key_template.format(
+                        meeting_key=meeting_key, part_num=p
                     )
+                )
                 r.delete(
                     mt.video_duration_key_template.format(
                         meeting_key=meeting_key, part_num=p

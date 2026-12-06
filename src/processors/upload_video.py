@@ -301,6 +301,11 @@ class VideoUploader(Processor):
                     "Sleeping %f seconds and then retrying..." % sleep_seconds
                 )
                 time.sleep(sleep_seconds)
+            else:
+                # A chunk succeeded: clear the consecutive-failure budget so MAX_RETRIES
+                # caps a run of back-to-back failures, not total blips across a large
+                # multi-chunk upload that is otherwise making steady progress.
+                retry = 0
         return video_id
 
     def gather_dates(self, dir_path: str) -> List:
