@@ -47,6 +47,13 @@ httplib2.RETRIES = 1
 # Maximum number of times to retry before giving up.
 MAX_RETRIES = 10
 
+# Resumable-upload chunk size. A finite size (vs. -1 = whole file in one request) lets
+# a large single-file meeting upload chunk-by-chunk and resume from the last good chunk
+# on a transient failure, instead of restarting the whole upload (TRA-203 made meetings
+# one video, so uploads are bigger). Must be a multiple of 256 KB per the YouTube API;
+# 100 MB = 400 * 256 KB.
+UPLOAD_CHUNKSIZE = 100 * 1024 * 1024
+
 # Always retry when these exceptions are raised.
 RETRIABLE_EXCEPTIONS = (httplib2.HttpLib2Error, IOError)
 
@@ -235,18 +242,14 @@ class VideoUploader(Processor):
         insert_request = self.service.videos().insert(
             part=",".join(body.keys()),
             body=body,
-            # The chunksize parameter specifies the size of each chunk of data, in
-            # bytes, that will be uploaded at a time. Set a higher value for
-            # reliable connections as fewer chunks lead to faster uploads. Set a lower
-            # value for better recovery on less reliable connections.
-            #
-            # Setting 'chunksize' equal to -1 in the code below means that the entire
-            # file will be uploaded in a single HTTP request. (If the upload fails,
-            # it will still be retried where it left off.) This is usually a best
-            # practice, but if you're using Python older than 2.6 or if you're
-            # running on App Engine, you should set the chunksize to something like
-            # 1024 * 1024 (1 megabyte).
-            media_body=MediaFileUpload(options["file"], chunksize=-1, resumable=True),
+            # Chunked resumable upload (UPLOAD_CHUNKSIZE per request) so a large
+            # single-file meeting resumes from the last good chunk on a transient
+            # failure rather than restarting. (-1 would send the whole file in one
+            # request — fine when meetings were split into ~1-hour parts, risky now
+            # that each meeting is one video.)
+            media_body=MediaFileUpload(
+                options["file"], chunksize=UPLOAD_CHUNKSIZE, resumable=True
+            ),
         )
 
         return self.resumable_upload(insert_request)

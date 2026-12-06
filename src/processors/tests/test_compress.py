@@ -1,7 +1,8 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from src.processors.compress import Compressor
+from src.processors.constants import VIDEO_LARGE_SEGMENT_TIME
 from src.processors.tests._helpers import TempDirTestCase
 
 
@@ -39,6 +40,38 @@ class TestCompressorGatherDates(TempDirTestCase):
                 self.compressor.gather_input_dates(),
                 ["2026-05-08", "2026-06-01 07_00 PM"],
             )
+
+
+class TestCompressAlwaysSingleSegment(TempDirTestCase):
+    def test_uses_large_segment_time_so_every_meeting_is_one_file(self):
+        # TRA-203: no size-based split — the segment length is always long enough that
+        # a meeting compresses to a single "… - 000" part (one video, one link).
+        c = Compressor()
+        captured: dict = {}
+
+        def fake_output(_stream, _path, **kwargs):
+            captured.update(kwargs)
+            return "OUT"
+
+        with (
+            patch.object(
+                c,
+                "construct_filepath_for_date",
+                side_effect=["/in.mp4", "/out - %03d.mp4"],
+            ),
+            patch("src.processors.compress.ffmpeg.input", return_value="IN"),
+            patch("src.processors.compress.ffmpeg.output", side_effect=fake_output),
+            patch("src.processors.compress.ffmpeg.compile", return_value=["ffmpeg"]),
+            patch(
+                "src.processors.compress.subprocess.run",
+                return_value=MagicMock(stderr="", stdout="", returncode=0),
+            ),
+            patch.object(c, "log_complete_for_date"),
+        ):
+            c.process_for_date("2026-05-08")
+
+        self.assertEqual(captured["f"], "segment")
+        self.assertEqual(captured["segment_time"], VIDEO_LARGE_SEGMENT_TIME)
 
 
 if __name__ == "__main__":

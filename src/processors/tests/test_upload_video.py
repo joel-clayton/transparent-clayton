@@ -295,6 +295,16 @@ class TestPlaylistBucketing(unittest.TestCase):
         create.assert_called_once_with("2024")
 
 
+class TestUploadChunkSize(unittest.TestCase):
+    def test_chunksize_is_a_valid_resumable_multiple_of_256kb(self):
+        # YouTube's resumable upload requires the chunk size to be a multiple of 256 KB;
+        # a finite value (not -1) is what enables chunk-level resume for large uploads.
+        from src.processors.upload_video import UPLOAD_CHUNKSIZE
+
+        self.assertGreater(UPLOAD_CHUNKSIZE, 0)
+        self.assertEqual(UPLOAD_CHUNKSIZE % (256 * 1024), 0)
+
+
 class TestRecordVideoDuration(unittest.TestCase):
     def test_probes_local_file_and_stores_duration_keyed_like_the_link(self):
         uploader = make_uploader(VideoUploader)  # City Council
