@@ -260,6 +260,10 @@ class VideoUploader(Processor):
         retry = 0
         video_id = ""
         while response is None:
+            # Reset per chunk: with chunked uploads this loop runs once per chunk, so a
+            # transient error on one chunk must not make every later (successful) chunk
+            # re-enter the retry branch and eventually exit() mid-upload.
+            error = None
             try:
                 self.logger.info("Uploading file...")
                 status, response = request.next_chunk()  # type: ignore

@@ -305,6 +305,29 @@ class TestUploadChunkSize(unittest.TestCase):
         self.assertEqual(UPLOAD_CHUNKSIZE % (256 * 1024), 0)
 
 
+class TestResumableUploadErrorReset(unittest.TestCase):
+    def test_transient_error_on_one_chunk_does_not_abort_the_whole_upload(self):
+        # Chunked upload: a transient error on an early chunk must not make every
+        # later (successful) chunk re-enter the retry branch and exhaust MAX_RETRIES
+        # into exit(). One blip, then many good chunks, must still return the id.
+        from src.processors.upload_video import MAX_RETRIES
+
+        uploader = make_uploader(VideoUploader)
+        good_chunks = [(MagicMock(), None)] * (MAX_RETRIES + 5)
+        request = MagicMock()
+        request.next_chunk.side_effect = (
+            [IOError("transient blip")]  # retriable error on the first chunk
+            + good_chunks  # many successful chunks after it
+            + [(MagicMock(), {"id": "vid123"})]  # final chunk carries the id
+        )
+        with (
+            patch("src.processors.upload_video.time.sleep"),
+            patch("src.processors.upload_video.random.random", return_value=0),
+        ):
+            video_id = uploader.resumable_upload(request)
+        self.assertEqual(video_id, "vid123")
+
+
 class TestRecordVideoDuration(unittest.TestCase):
     def test_probes_local_file_and_stores_duration_keyed_like_the_link(self):
         uploader = make_uploader(VideoUploader)  # City Council
