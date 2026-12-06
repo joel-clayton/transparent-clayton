@@ -59,7 +59,12 @@ from typing import Any, Dict, List
 
 from celery_app import r
 from src.constants import ENRICHED_KEY, WIKI_REFRESH_KEY
-from src.processors.helpers.enrich_links import assemble_enriched_markdown
+from src.processors.helpers.enrich_links import (
+    assemble_enriched_markdown,
+    video_deep_link,
+)
+from src.processors.helpers.section_summary import NOT_TAKEN_UP
+from src.processors.helpers.video_links import resolve_video_parts
 from src.processors.process import Processor
 from src.processors.rag_index import SECTIONS_SUFFIX, scan_summaries
 from src.settings import SUMMARIES_DIR, TRANSCRIBED_DIR
@@ -105,16 +110,29 @@ class Enricher(Processor):
         name = self.meeting_type.file_template.format(date, ext)
         return resolve_existing_file(SUMMARIES_DIR, self.meeting_type.disk_bucket, name)
 
-    def _single_part_video_url(self, date: str) -> str | None:
-        """The backup video link for a single-part meeting, else ``None``. Zero keys
-        means no video was uploaded; more than one means a multi-part recording, whose
-        per-part offset mapping is a later increment — so both fall back to no link."""
-        pattern = f"video_link.{self.meeting_type.key}.{date}.*"
-        keys = sorted(r.scan_iter(match=pattern))
-        if len(keys) != 1:
-            return None
-        value = r.get(keys[0])
-        return value.decode("utf-8") if isinstance(value, bytes) else value
+    def _video_links(self, date: str, sections: List) -> Dict[int, str]:
+        """``{item_index: video deep link}`` for this meeting's sections — a
+        ``youtube_at`` link at each agenda item's timestamp. Works for a multi-part
+        recording too: ``video_deep_link`` maps the meeting-global ``t_start`` to the
+        right part + offset using the captured per-part durations (TRA-201). Returns
+        ``{}`` for a meeting with no video, and omits any item it can't place (e.g. a
+        multi-part meeting whose durations aren't captured yet) — additive, like the
+        transcript links; an item that was never taken up gets no link."""
+        parts = resolve_video_parts(self.meeting_type, date)
+        if not parts:
+            return {}
+        links: Dict[int, str] = {}
+        for section in sections:
+            item = section.get("item_index")
+            t_start = section.get("t_start")
+            if item is None or t_start is None:
+                continue
+            if section.get("summary") == NOT_TAKEN_UP:
+                continue
+            link = video_deep_link(parts, int(t_start))
+            if link:
+                links[int(item)] = link
+        return links
 
     def process_for_date(self, date: str) -> None:
         # Rebuild the enriched .md from the canonical sections.json whenever a
@@ -130,15 +148,17 @@ class Enricher(Processor):
             if os.path.exists(sections_path):
                 with open(sections_path, encoding="utf-8") as fh:
                     sections = json.load(fh).get("sections", [])
-                video_url = self._single_part_video_url(date) if sections else None
+                video_links = self._video_links(date, sections) if sections else {}
                 transcript_links = (
                     self._transcript_links(date, sections) if sections else {}
                 )
-                if sections and (video_url or transcript_links):
+                if sections and (video_links or transcript_links):
                     self._atomic_write(
                         self._summary_path(date, ".md"),
                         assemble_enriched_markdown(
-                            sections, video_url, transcript_links
+                            sections,
+                            transcript_links=transcript_links,
+                            video_links=video_links,
                         ),
                     )
         except Exception:

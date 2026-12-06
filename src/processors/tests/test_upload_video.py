@@ -295,5 +295,30 @@ class TestPlaylistBucketing(unittest.TestCase):
         create.assert_called_once_with("2024")
 
 
+class TestRecordVideoDuration(unittest.TestCase):
+    def test_probes_local_file_and_stores_duration_keyed_like_the_link(self):
+        uploader = make_uploader(VideoUploader)  # City Council
+        # part-2 title -> same meeting_key + part_num that update_video_links_in_redis
+        # derives, so the duration key lines up with the video_link key.
+        title = "Clayton CA City Council Meeting 2026-06-16 07:00 PM part 2"
+        with (
+            patch("ffmpeg.probe", return_value={"format": {"duration": "3601.5"}}),
+            patch("src.processors.upload_video.r") as r_mock,
+        ):
+            uploader._record_video_duration(title, "/videos/clip.mp4")
+        key, val = r_mock.set.call_args.args
+        self.assertEqual(key, "video_duration.cc_mtg.2026-06-16 07_00 PM.2")
+        self.assertEqual(val, 3601.5)
+
+    def test_never_raises_on_probe_failure(self):
+        uploader = make_uploader(VideoUploader)
+        with (
+            patch("ffmpeg.probe", side_effect=RuntimeError("bad file")),
+            patch("src.processors.upload_video.r") as r_mock,
+        ):
+            uploader._record_video_duration("t", "/x")  # must not raise
+        r_mock.set.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

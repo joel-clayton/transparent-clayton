@@ -50,6 +50,14 @@ class MeetingType:
         return f"video_link.{self.key}.{{meeting_key}}.{{part_num}}"
 
     @property
+    def video_duration_key_template(self) -> str:
+        """Playback length (seconds) of each uploaded video part, captured at upload
+        and keyed to mirror ``video_link_key_template``. Lets a meeting-global
+        transcript timestamp be mapped to the right part + offset for a multi-part
+        recording (TRA-201)."""
+        return f"video_duration.{self.key}.{{meeting_key}}.{{part_num}}"
+
+    @property
     def transcript_link_key_template(self) -> str:
         return f"transcript_link.{self.key}.{{meeting_key}}"
 

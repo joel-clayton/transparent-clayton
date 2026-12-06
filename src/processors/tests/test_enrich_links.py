@@ -3,11 +3,40 @@ import unittest
 from src.processors.helpers.enrich_links import (
     assemble_enriched_markdown,
     format_hms,
+    video_deep_link,
     youtube_at,
 )
 from src.processors.helpers.section_summary import NOT_TAKEN_UP
 
 VIDEO = "https://www.youtube.com/watch?v=OomXeI9fpIU"
+P1 = "https://www.youtube.com/watch?v=p1"
+P2 = "https://www.youtube.com/watch?v=p2"
+P3 = "https://www.youtube.com/watch?v=p3"
+
+
+class TestVideoDeepLink(unittest.TestCase):
+    def test_none_without_parts(self):
+        self.assertIsNone(video_deep_link([], 100))
+
+    def test_single_part_is_just_the_offset(self):
+        self.assertEqual(video_deep_link([(VIDEO, None)], 64), f"{VIDEO}&t=64s")
+
+    def test_multi_part_picks_part_and_local_offset(self):
+        parts = [(P1, 100.0), (P2, 100.0), (P3, None)]
+        self.assertEqual(video_deep_link(parts, 50), f"{P1}&t=50s")  # part 1
+        self.assertEqual(video_deep_link(parts, 150), f"{P2}&t=50s")  # part 2
+        self.assertEqual(video_deep_link(parts, 250), f"{P3}&t=50s")  # last part
+
+    def test_boundary_belongs_to_the_next_part(self):
+        # t exactly at the part-1 length starts part 2 at offset 0.
+        self.assertEqual(video_deep_link([(P1, 100.0), (P2, None)], 100), f"{P2}&t=0s")
+
+    def test_none_when_a_needed_earlier_duration_is_missing(self):
+        # Can't locate an offset past a part whose length we don't know.
+        self.assertIsNone(video_deep_link([(P1, None), (P2, None)], 150))
+
+    def test_final_part_needs_no_duration(self):
+        self.assertEqual(video_deep_link([(P1, 100.0), (P2, None)], 130), f"{P2}&t=30s")
 
 
 def _section(index, title, summary, t_start, keywords=None):

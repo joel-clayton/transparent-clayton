@@ -69,7 +69,16 @@ class PdfMeeting:
 
     title: str
     sections: List[Mapping]
+    # Single-video timeline for the per-item "Watch from HH:MM:SS" deep links; set only
+    # for a single-part meeting (a multi-part one can't map a global offset to a part).
     video_url: str | None = None
+    # All backup-video URLs in order; drives the "watch the meeting" QR + part links.
+    # None falls back to [video_url] so a directly-constructed single-video meeting works.
+    video_parts: List[str] | None = None
+    # {item_index: full video deep link} — per-item "Watch from HH:MM:SS". Works for
+    # multi-part meetings (each item resolves to its own part + offset); when absent the
+    # renderer falls back to video_url + the section offset (single-part meetings).
+    item_video_links: Mapping[int, str] | None = None
     summary_url: str | None = None
     # {item_index: transcript-Doc deep link}; the per-item "Read the transcript" links,
     # same form the wiki summary carries. Empty/missing for an un-enriched meeting.
@@ -151,7 +160,17 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
             new_y=YPos.NEXT,
         )
         t_start = s.get("t_start")
-        if meeting.video_url and t_start is not None:
+        # Prefer an explicit per-item deep link (multi-part aware); else the single-part
+        # fallback of video_url + this section's offset.
+        item_index = s.get("item_index")
+        watch_url = (
+            (meeting.item_video_links or {}).get(item_index)
+            if item_index is not None
+            else None
+        )
+        if watch_url is None and meeting.video_url and t_start is not None:
+            watch_url = youtube_at(meeting.video_url, int(t_start))
+        if watch_url and t_start is not None:
             pdf.set_font("Helvetica", "", 9)
             pdf.set_text_color(*ACCENT)
             pdf.cell(
@@ -160,7 +179,7 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
                 _latin1(f"Watch from {format_hms(int(t_start))}"),
                 new_x=XPos.LMARGIN,
                 new_y=YPos.NEXT,
-                link=youtube_at(meeting.video_url, int(t_start)),
+                link=watch_url,
             )
         item_index = s.get("item_index")
         transcript_url = (
@@ -190,10 +209,25 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
         )
         pdf.ln(4)
 
-    # QR codes: video + online summary (skipped individually when a URL is missing)
+    # The backup-video URLs: an explicit parts list, else the single video_url (so a
+    # directly-constructed single-video meeting still gets a QR).
+    parts = (
+        list(meeting.video_parts)
+        if meeting.video_parts is not None
+        else ([meeting.video_url] if meeting.video_url else [])
+    )
+
+    # QR codes: video (part 1 for a multi-part meeting) + online summary. Always at most
+    # two QRs so the row stays legible; extra video parts become tappable links below.
+    n_parts = len(parts)
+    video_caption = (
+        "Watch the full meeting"
+        if n_parts <= 1
+        else f"Watch the meeting - part 1 of {n_parts}"
+    )
     qrs: list[tuple[str, str]] = []
     for url, caption in (
-        (meeting.video_url, "Watch the full meeting"),
+        (parts[0] if parts else None, video_caption),
         (meeting.summary_url, "Read the full summary online"),
     ):
         if url:
@@ -215,5 +249,29 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
             pdf.set_text_color(*MUTED)
             pdf.multi_cell(col - size - 6, 4.5, _latin1(caption))
         pdf.set_y(y0 + size + 4)
+
+    # A multi-part meeting has no single "full meeting" video, so the remaining parts
+    # (2..N) are listed as tappable links beneath the QR row (part 1 is the QR above).
+    if n_parts > 1:
+        pdf.ln(1)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_text_color(*MUTED)
+        pdf.cell(
+            0,
+            5,
+            _latin1(f"This meeting was recorded in {n_parts} parts:"),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
+        pdf.set_text_color(*ACCENT)
+        for i, url in enumerate(parts[1:], start=2):
+            pdf.cell(
+                0,
+                5,
+                _latin1(f"Watch part {i} of {n_parts}"),
+                new_x=XPos.LMARGIN,
+                new_y=YPos.NEXT,
+                link=url,
+            )
 
     return bytes(pdf.output())

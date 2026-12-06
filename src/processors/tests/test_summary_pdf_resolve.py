@@ -55,29 +55,78 @@ class TestResolveTranscriptLinks(unittest.TestCase):
             self.assertEqual(mod.resolve_transcript_links(CC, KEY), {})
 
 
+class TestBuildPdfMeetingVideo(unittest.TestCase):
+    def test_single_part_sets_video_url_and_per_item_links(self):
+        m = mod.build_pdf_meeting(
+            CC,
+            KEY,
+            sections=[{"item_index": 3, "summary": "y", "t_start": 64}],
+            parts=[("https://www.youtube.com/watch?v=only", None)],
+            transcript_links={},
+        )
+        self.assertEqual(m.video_url, "https://www.youtube.com/watch?v=only")
+        self.assertEqual(m.video_parts, ["https://www.youtube.com/watch?v=only"])
+        self.assertEqual(
+            m.item_video_links, {3: "https://www.youtube.com/watch?v=only&t=64s"}
+        )
+
+    def test_multi_part_maps_items_to_part_offsets_and_keeps_urls(self):
+        # part 1 is 100s; item at t=130 lands in part 2 at offset 30.
+        m = mod.build_pdf_meeting(
+            CC,
+            KEY,
+            sections=[
+                {"item_index": 1, "summary": "a", "t_start": 50},
+                {"item_index": 2, "summary": "b", "t_start": 130},
+            ],
+            parts=[
+                ("https://www.youtube.com/watch?v=p1", 100.0),
+                ("https://www.youtube.com/watch?v=p2", None),
+            ],
+            transcript_links={},
+        )
+        self.assertIsNone(m.video_url)  # multi-part: no single whole-meeting URL
+        self.assertEqual(
+            m.video_parts,
+            [
+                "https://www.youtube.com/watch?v=p1",
+                "https://www.youtube.com/watch?v=p2",
+            ],
+        )
+        self.assertEqual(
+            m.item_video_links,
+            {
+                1: "https://www.youtube.com/watch?v=p1&t=50s",
+                2: "https://www.youtube.com/watch?v=p2&t=30s",
+            },
+        )
+
+    def test_auto_resolves_parts_and_transcript_links(self):
+        with (
+            patch.object(mod, "resolve_video_parts", return_value=[("v", None)]) as vp,
+            patch.object(mod, "resolve_transcript_links", return_value={3: "u"}) as tl,
+        ):
+            m = mod.build_pdf_meeting(CC, KEY, sections=[])
+        vp.assert_called_once_with(CC, KEY)
+        tl.assert_called_once_with(CC, KEY)
+        self.assertEqual(m.video_url, "v")
+        self.assertEqual(m.transcript_links, {3: "u"})
+
+
 class TestRenderTolerance(unittest.TestCase):
     def test_section_missing_keys_does_not_crash(self):
         # A non-procedural section with no 'summary'/'agenda_item' passes _substantive;
         # the renderer must not KeyError on it (it would fail the whole PDF and retry).
-        # transcript_links={} keeps this hermetic (no Redis read in build_pdf_meeting).
+        # Explicit parts/links keep this hermetic (no Redis read in build_pdf_meeting).
         meeting = mod.build_pdf_meeting(
             CC,
             KEY,
             sections=[{"item_index": 2, "t_start": 10}],
-            video_url=None,
+            parts=[],
             transcript_links={},
         )
         data = render_summary_pdf(meeting)
         self.assertTrue(data.startswith(b"%PDF-"))
-
-    def test_build_pdf_meeting_auto_resolves_transcript_links(self):
-        # When not passed, build_pdf_meeting fills transcript_links from Redis (read-only).
-        with patch.object(
-            mod, "resolve_transcript_links", return_value={3: "u"}
-        ) as res:
-            meeting = mod.build_pdf_meeting(CC, KEY, sections=[], video_url=None)
-        res.assert_called_once_with(CC, KEY)
-        self.assertEqual(meeting.transcript_links, {3: "u"})
 
 
 if __name__ == "__main__":

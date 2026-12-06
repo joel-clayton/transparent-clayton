@@ -111,16 +111,6 @@ class SummaryPdfSharer(Processor):
         name = self.meeting_type.file_template.format(date, ext)
         return resolve_existing_file(SUMMARIES_DIR, self.meeting_type.disk_bucket, name)
 
-    def _single_part_video_url(self, date: str) -> str | None:
-        """The backup video link for a single-part meeting, else ``None`` (mirrors
-        ``Enricher._single_part_video_url``: zero keys = no video, >1 = multi-part,
-        whose per-part offsets are a later increment)."""
-        keys = sorted(r.scan_iter(match=f"video_link.{self.meeting_type.key}.{date}.*"))
-        if len(keys) != 1:
-            return None
-        value = r.get(keys[0])
-        return value.decode("utf-8") if isinstance(value, bytes) else value
-
     # --- the stage ---------------------------------------------------------------
     def process_for_date(self, date: str) -> None:
         sections_path = self._summary_path(date, SECTIONS_SUFFIX)
@@ -133,11 +123,12 @@ class SummaryPdfSharer(Processor):
             self.logger.info("Empty sections.json for %s — skipping PDF", date)
             return
 
+        # build_pdf_meeting resolves the video parts + transcript links itself (one
+        # shared path for the stage and the CLI), so no video lookup is needed here.
         meeting = build_pdf_meeting(
             self.meeting_type,
             date,
             sections,
-            video_url=self._single_part_video_url(date),
             generated_on=date_today_iso(),
         )
         pdf_path = self._write_pdf(date, render_summary_pdf(meeting))

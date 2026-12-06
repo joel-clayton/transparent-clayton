@@ -10,7 +10,6 @@ from src.types import SourceType
 KEY = "2026-10-06 07_00 PM"
 DOC = "https://docs.google.com/document/d/ABC/edit"
 DRIVE_LINK = "https://drive.google.com/file/d/PDF123/view?usp=drivesdk"
-VIDEO = "https://www.youtube.com/watch?v=OomXeI9fpIU"
 SECTIONS = [
     {"item_index": 3, "agenda_item": "Public Comment", "summary": "y", "t_start": 64}
 ]
@@ -71,7 +70,7 @@ class TestProcessForDate(unittest.TestCase):
         with (
             patch.object(mod.os.path, "exists", return_value=exists),
             patch("builtins.open", unittest.mock.mock_open(read_data=payload)),
-            patch.object(e, "_single_part_video_url", return_value=VIDEO),
+            patch.object(mod, "build_pdf_meeting", return_value=MagicMock(title="T")),
             patch.object(e, "_write_pdf", return_value="/tmp/x.pdf"),
             patch.object(e, "_upload_and_share", return_value=DRIVE_LINK) as upload,
             patch.object(mod, "render_summary_pdf", return_value=b"%PDF-1.4"),
@@ -112,7 +111,7 @@ class TestProcessForDate(unittest.TestCase):
         with (
             patch.object(mod.os.path, "exists", return_value=True),
             patch("builtins.open", unittest.mock.mock_open(read_data=payload)),
-            patch.object(e, "_single_part_video_url", return_value=None),
+            patch.object(mod, "build_pdf_meeting", return_value=MagicMock(title="T")),
             patch.object(e, "_write_pdf", return_value="/tmp/x.pdf"),
             patch.object(e, "_upload_and_share", return_value=None),
             patch.object(mod, "render_summary_pdf", return_value=b"%PDF-1.4"),
