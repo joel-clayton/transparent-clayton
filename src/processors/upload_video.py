@@ -484,6 +484,10 @@ class VideoUploader(Processor):
         return cc_meeting_detail.get("key", "")
 
     def process_for_date(self, date: str) -> None:
+        # The id of the video uploaded on the most recent call, or None if skipped.
+        # The stage ignores it; the TRA-203 Part B re-upload migration reads it to
+        # repoint video_link to the fresh single video.
+        self.last_uploaded_video_id: str | None = None
         if not self.service:
             self.service = self.authenticate()  # reassign, not a no-op
         if not self._playlists_fetched:
@@ -528,6 +532,7 @@ class VideoUploader(Processor):
                 f"YouTube upload failed for {date}: HTTP {e.resp.status} {e.content!r}"
             ) from e
 
+        self.last_uploaded_video_id = video_id
         self.log_complete_for_date(date=date)
         send_to_discord_bots(f"{self.job_type.name} completed for {date}")
         return None
