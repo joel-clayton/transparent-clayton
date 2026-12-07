@@ -344,6 +344,22 @@ class TestResumableUploadErrorReset(unittest.TestCase):
         ):
             self.assertEqual(uploader.resumable_upload(request), "vid123")
 
+    def test_retry_exhaustion_raises_catchable_error_not_systemexit(self):
+        # Exhausting retries must raise a normal Exception (catchable by callers'
+        # `except Exception`), not exit()/SystemExit which would escape it.
+        from src.processors.upload_video import MAX_RETRIES
+
+        uploader = make_uploader(VideoUploader)
+        request = MagicMock()
+        request.next_chunk.side_effect = [IOError("down")] * (MAX_RETRIES + 1)
+        with (
+            patch("src.processors.upload_video.time.sleep"),
+            patch("src.processors.upload_video.random.random", return_value=0),
+        ):
+            with self.assertRaises(Exception) as ctx:
+                uploader.resumable_upload(request)
+        self.assertNotIsInstance(ctx.exception, SystemExit)
+
 
 class TestRecordVideoDuration(unittest.TestCase):
     def test_probes_local_file_and_stores_duration_keyed_like_the_link(self):

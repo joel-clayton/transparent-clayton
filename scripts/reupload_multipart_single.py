@@ -4,20 +4,25 @@ Part A made new meetings single-part; this repoints the existing multi-part back
 single videos and regenerates our own links. Per meeting it:
 
 1. Re-compresses the on-disk download to a single file (Part A's compressor now emits one
-   ``… - 000`` part). Done first, so a compress/size failure aborts with the old videos
-   still live rather than stranding the meeting with nothing visible.
-2. Retires the old part videos *reversibly*: backs up each one's title to
-   ``reupload_old_title.<type>.<key>.<part>``, then renames it out of the link sync's
-   title match (so the hourly sync stops re-deriving part links from it), **unlists** it,
-   and removes it from the year playlist. Undo = relist + restore the backed-up title.
-3. Uploads that single file and repoints ``video_link.<type>.<key>.1`` to it.
-4. Deletes the now-stale ``video_link.<key>.2..N`` and ``video_duration.<key>.*`` keys.
+   ``… - 000`` part). No YouTube/Redis changes yet.
+2. Uploads that single file **first**, before touching the old parts — so a failed
+   upload leaves the old parts live + linked and the meeting is never left broken
+   (nothing to roll back).
+3. Repoints ``video_link.<type>.<key>.1`` to the new single and deletes the now-stale
+   ``video_link.<key>.2..N`` and ``video_duration.<key>.2..N`` keys.
+4. Retires the old part videos *reversibly* (non-fatal, since the single is already
+   canonical): backs up each one's title to ``reupload_old_title.<type>.<key>.<part>``,
+   renames it out of the link sync's title match, **unlists** it, and removes it from the
+   year playlist. Undo = relist + restore the backed-up title.
 5. Clears the enrich + summary-PDF ledgers for the meeting and flags the wiki, so the
    published summary/PDF links regenerate against the single video.
 
 Canary-first: target ONE meeting with ``--key`` before doing the rest. Audit (read-only,
 no YouTube/ffmpeg/Redis writes) by default; ``--execute`` applies. A meeting whose raw
-download is missing is reported and skipped (nothing to re-compress).
+download is missing is reported and skipped (nothing to re-compress). Run when the
+pipeline is NOT mid-upload-cycle: the new single and the not-yet-retired old part 1 share
+a title, so a concurrent title sync could briefly re-point the link during the
+upload→retire window (it self-heals on the next cycle once the old parts are renamed).
 
     python scripts/reupload_multipart_single.py                      # audit all multi-part
     python scripts/reupload_multipart_single.py --key "2026-11-17 06_30 PM"
@@ -109,10 +114,21 @@ def main() -> None:
         return compressor.construct_filepath_for_date(key).replace("%03d", "000")
 
     def _old_compressed_files(key: str) -> List[str]:
+        # Match this meeting's exact compressed stem ("… Meeting <key> - ") + NNN + ext,
+        # so a key that is a *substring* of another meeting's filename (e.g. a date-only
+        # key inside a datetime-keyed name) can't over-match and delete the wrong file.
+        stem_base, ext = os.path.splitext(
+            os.path.basename(_single_compressed_path(key))
+        )
+        stem = stem_base[:-3]  # drop the "000" -> "… Meeting <key> - "
         out = []
         for full in iter_stage_files(COMPRESSED_DIR, mt.disk_bucket):
-            name = os.path.basename(full)
-            if key in name and re.search(mt.compressed_title_prefix, name):
+            n_base, n_ext = os.path.splitext(os.path.basename(full))
+            if (
+                n_ext == ext
+                and n_base.startswith(stem)
+                and n_base[len(stem) :].isdigit()
+            ):
                 out.append(full)
         return out
 
@@ -126,12 +142,13 @@ def main() -> None:
         if not have_download:
             print("  skipped — no raw download on disk to re-compress")
             continue
+        print(
+            "    upload single video, repoint video_link.…1, delete …2+/"
+            "video_duration.*, then:"
+        )
         for p in part_nums:
             print(f"    part {p} -> unlist + rename + drop from playlist: {parts[p]}")
-        print(
-            "    then: upload single video, repoint video_link.…1, delete …2+ and "
-            "video_duration.*, clear enrich/PDF ledgers + flag wiki"
-        )
+        print("    finally: clear enrich/PDF ledgers + flag wiki")
         if not args.execute:
             continue
 
@@ -142,53 +159,72 @@ def main() -> None:
             uploader.get_playlists()
         svc = uploader.service
 
-        # 1. Re-compress to a single file FIRST — no YouTube changes yet. Doing this
-        #    before retiring the old parts means a compress/size failure aborts the
-        #    meeting with its old videos still live, instead of stranding it with
-        #    nothing visible after an irreversible-until-manual retire.
+        # 1. Re-compress to a single file — no YouTube/Redis changes yet.
         for old in _old_compressed_files(meeting_key):
             os.remove(old)
         compressor.process_for_date(meeting_key)
         single = _single_compressed_path(meeting_key)
         if not os.path.exists(single):
-            print(
-                f"    ! single compressed file not found at {single} — "
-                "aborting (old parts untouched)"
-            )
+            print(f"    ! single compressed file not found at {single} — skipping")
             continue
         if get_file_size_in_mb(single) < MIN_COMPRESSED_VIDEO_MB:
-            print(
-                "    ! single compressed file below min upload size — "
-                "aborting (old parts untouched)"
-            )
+            print("    ! single compressed file below min upload size — skipping")
             continue
 
-        # The pipeline only ever adds a video to its year playlist; resolve that one
-        # (without creating it) so retired parts can be dropped from it.
-        year_playlist_id = uploader.playlists_by_year.get(meeting_key[:4])
+        # 2. Upload the single video FIRST, before touching the old parts. If this
+        #    fails, the old parts are still live + linked and the meeting is never left
+        #    broken — nothing to roll back. process_for_date sets last_uploaded_video_id
+        #    the moment the video is live, so a later best-effort failure (playlist/
+        #    duration) still reports a real id rather than a false "upload failed".
+        uploader.last_uploaded_video_id = None
+        try:
+            uploader.process_for_date(single)
+        except Exception as exc:  # noqa: BLE001
+            print(f"    ! upload failed ({exc})")
+        new_id = uploader.last_uploaded_video_id
+        if not new_id:
+            print(
+                "    ! no video id — old parts untouched, meeting still works. Skipping."
+            )
+            continue
+        print(f"    uploaded single video {new_id}")
 
-        # 2. Retire the old parts (reversibly) now that the single file is ready to
-        #    upload, so the title sync and the channel no longer surface them. Any
-        #    failure here `break`s (not `continue`): continuing would let the for/else
-        #    delete this part's video_link key while the video stays live + title-
-        #    matching, and the next title sync would resurrect a stale multi-part link.
+        # 3. Repoint our link to the new single and drop the now-stale multi-part keys.
+        #    Skip part 1's video_duration: process_for_date just wrote it for the new
+        #    single ("… - 000" -> part 1), so deleting it would clobber the fresh value.
+        r.set(
+            mt.video_link_key_template.format(meeting_key=meeting_key, part_num=1),
+            VIDEO_LINK_TEMPLATE.format(new_id),
+        )
+        for p in part_nums:
+            if p == 1:
+                continue
+            r.delete(
+                mt.video_link_key_template.format(meeting_key=meeting_key, part_num=p)
+            )
+            r.delete(
+                mt.video_duration_key_template.format(
+                    meeting_key=meeting_key, part_num=p
+                )
+            )
+
+        # 4. Retire the old parts (reversibly). Non-fatal now that the single is live +
+        #    linked: a failure just leaves one old part lingering (reported) — the new
+        #    single is already canonical, so the meeting is never broken.
+        year_playlist_id = uploader.playlists_by_year.get(meeting_key[:4])
         for p in part_nums:
             vid = _video_id(parts[p])
             if not vid:
                 print(
-                    f"    ! part {p}: could not parse video id from {parts[p]} "
-                    "— aborting this meeting"
+                    f"    ! part {p}: could not parse id from {parts[p]} — left in place"
                 )
-                break
+                continue
             try:
                 meta = svc.videos().list(part="snippet,status", id=vid).execute()
                 items = meta.get("items", [])
                 if not items:
-                    print(
-                        f"    ! part {p}: video {vid} not found on channel "
-                        "— aborting this meeting"
-                    )
-                    break
+                    print(f"    ! part {p}: video {vid} not found — left in place")
+                    continue
                 snippet = items[0]["snippet"]
                 r.set(
                     f"reupload_old_title.{mt.key}.{meeting_key}.{p}", snippet["title"]
@@ -206,52 +242,16 @@ def main() -> None:
                     _remove_from_playlist(svc, year_playlist_id, vid)
                 print(f"    part {p}: unlisted + renamed {vid}")
             except Exception as exc:  # noqa: BLE001
-                print(f"    ! part {p}: retire failed ({exc}) — aborting this meeting")
-                break
-        else:
-            # 3. Upload the single file; repoint the link to it. process_for_date
-            #    RAISES on failure (HttpError, or "No Video ID returned") — catch it so
-            #    an upload that fails after the old parts are already retired prints the
-            #    restore guidance instead of crashing the whole run with a traceback.
-            try:
-                uploader.process_for_date(single)
-            except Exception as exc:  # noqa: BLE001
-                print(f"    ! upload raised after retiring old parts ({exc})")
-                uploader.last_uploaded_video_id = None
-            new_id = uploader.last_uploaded_video_id
-            if not new_id:
                 print(
-                    "    ! no live video for this meeting (upload failed AFTER retiring "
-                    "old parts). Restore via reupload_old_title.* (relist each old part "
-                    "+ rename it back), then re-run."
+                    f"    ! part {p}: retire failed ({exc}) — left in place; new single "
+                    f"{new_id} is canonical. Retire it manually or re-run."
                 )
-                continue
-            r.set(
-                mt.video_link_key_template.format(meeting_key=meeting_key, part_num=1),
-                VIDEO_LINK_TEMPLATE.format(new_id),
-            )
-            # 4. Delete the now-stale multi-part keys. Skip part 1 entirely: its
-            #    video_link was just repointed to the new single, and process_for_date
-            #    just wrote video_duration.<key>.1 for that single ("… - 000" -> part 1),
-            #    so deleting it would clobber the fresh value.
-            for p in part_nums:
-                if p == 1:
-                    continue
-                r.delete(
-                    mt.video_link_key_template.format(
-                        meeting_key=meeting_key, part_num=p
-                    )
-                )
-                r.delete(
-                    mt.video_duration_key_template.format(
-                        meeting_key=meeting_key, part_num=p
-                    )
-                )
-            # 5. Regenerate our links: re-enrich (wiki) + re-render PDF, flag the wiki.
-            r.hdel(mt.redis_key(ENRICHED_KEY), meeting_key)
-            r.hdel(mt.redis_key(SUMMARY_PDF_SHARED_KEY), meeting_key)
-            r.sadd(mt.redis_key(WIKI_REFRESH_KEY), meeting_key)
-            print(f"    done — now single video {new_id}; links will regenerate")
+
+        # 5. Regenerate our links: re-enrich (wiki) + re-render PDF, flag the wiki.
+        r.hdel(mt.redis_key(ENRICHED_KEY), meeting_key)
+        r.hdel(mt.redis_key(SUMMARY_PDF_SHARED_KEY), meeting_key)
+        r.sadd(mt.redis_key(WIKI_REFRESH_KEY), meeting_key)
+        print(f"    done — now single video {new_id}; links will regenerate")
 
     if not args.execute:
         print("\nAudit only — re-run with --execute (and --key for a canary) to apply.")

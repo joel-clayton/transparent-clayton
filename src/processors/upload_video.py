@@ -274,7 +274,10 @@ class VideoUploader(Processor):
                             'Video id "%s" was successfully uploaded.' % video_id
                         )
                     else:
-                        exit(
+                        # Raise (not exit()/SystemExit) so callers' `except Exception`
+                        # can catch it — e.g. the migration script that must report and
+                        # move on rather than die with a bare traceback.
+                        raise RuntimeError(
                             "The upload failed with an unexpected response: %s"
                             % response
                         )
@@ -293,7 +296,10 @@ class VideoUploader(Processor):
                 self.logger.error(error)
                 retry += 1
                 if retry > MAX_RETRIES:
-                    exit("No longer attempting to retry.")
+                    # Raise (not exit()/SystemExit) so callers can catch it.
+                    raise RuntimeError(
+                        "No longer attempting to retry after %d retries." % retry
+                    )
 
                 max_sleep = 2**retry
                 sleep_seconds = random.random() * max_sleep
@@ -529,6 +535,10 @@ class VideoUploader(Processor):
             video_id = self.initialize_upload(options)
             if not video_id:
                 raise Exception("No Video ID returned")
+            # The video is live now — record it before the best-effort playlist/duration
+            # steps, so a failure there doesn't make a caller (the TRA-203 migration)
+            # treat an already-live upload as failed and roll the wrong things back.
+            self.last_uploaded_video_id = video_id
             self.add_video_to_playlist(playlist_id, video_id)
             self._record_video_duration(str(options["title"]), date)
         except HttpError as e:
@@ -541,7 +551,6 @@ class VideoUploader(Processor):
                 f"YouTube upload failed for {date}: HTTP {e.resp.status} {e.content!r}"
             ) from e
 
-        self.last_uploaded_video_id = video_id
         self.log_complete_for_date(date=date)
         send_to_discord_bots(f"{self.job_type.name} completed for {date}")
         return None
