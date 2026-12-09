@@ -13,11 +13,10 @@ from typing import List
 import ffmpeg
 
 from src.constants import COMPRESSED_KEY
-from src.processors.constants import VIDEO_SEGMENT_TIME, VIDEO_LARGE_SEGMENT_TIME
+from src.processors.constants import VIDEO_LARGE_SEGMENT_TIME
 from src.processors.process import Processor
 from src.settings import DOWNLOADED_DIR, COMPRESSED_DIR
 from src.types import JobType, SourceType, MEETING_TYPE_BY_SOURCE
-from src.util import get_file_size_in_mb
 
 
 class Compressor(Processor):
@@ -47,16 +46,19 @@ class Compressor(Processor):
         )
         output_filepath = self.construct_filepath_for_date(date)
         input_stream = ffmpeg.input(input_filepath)
-        needs_segmentation = get_file_size_in_mb(input_filepath) >= 256
         output_stream = ffmpeg.output(
             input_stream,
             output_filepath,
             vcodec="libx265",
             crf=28,
+            # One video per meeting (TRA-203). The output template carries %03d, so the
+            # segment muxer stays; a segment length longer than any meeting means every
+            # compression emits a single "… - 000" part -> one YouTube upload -> one
+            # link (video_link.<key>.1), which collapses the multi-part logic to the
+            # trivial single-video case. The larger single file that the old >=256MB
+            # split used to avoid is handled by upload_video's resumable chunked upload.
             f="segment",
-            segment_time=VIDEO_SEGMENT_TIME
-            if needs_segmentation
-            else VIDEO_LARGE_SEGMENT_TIME,
+            segment_time=VIDEO_LARGE_SEGMENT_TIME,
             reset_timestamps=0,
             vtag="hvc1",
         )

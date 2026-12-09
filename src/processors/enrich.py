@@ -55,15 +55,14 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping
 
 from celery_app import r
 from src.constants import ENRICHED_KEY, WIKI_REFRESH_KEY
 from src.processors.helpers.enrich_links import (
     assemble_enriched_markdown,
-    video_deep_link,
+    build_item_video_links,
 )
-from src.processors.helpers.section_summary import NOT_TAKEN_UP
 from src.processors.helpers.video_links import resolve_video_parts
 from src.processors.process import Processor
 from src.processors.rag_index import SECTIONS_SUFFIX, scan_summaries
@@ -110,29 +109,14 @@ class Enricher(Processor):
         name = self.meeting_type.file_template.format(date, ext)
         return resolve_existing_file(SUMMARIES_DIR, self.meeting_type.disk_bucket, name)
 
-    def _video_links(self, date: str, sections: List) -> Dict[int, str]:
-        """``{item_index: video deep link}`` for this meeting's sections — a
-        ``youtube_at`` link at each agenda item's timestamp. Works for a multi-part
-        recording too: ``video_deep_link`` maps the meeting-global ``t_start`` to the
-        right part + offset using the captured per-part durations (TRA-201). Returns
-        ``{}`` for a meeting with no video, and omits any item it can't place (e.g. a
-        multi-part meeting whose durations aren't captured yet) — additive, like the
-        transcript links; an item that was never taken up gets no link."""
+    def _video_links(self, date: str, sections: List) -> Mapping[int, str]:
+        """``{item_index: video deep link}`` for this meeting's sections — a ``youtube_at``
+        link at each agenda item's timestamp, mapped to the right part + offset for a
+        multi-part recording (TRA-201). Thin wrapper over the shared
+        :func:`build_item_video_links` so the wiki and the PDF resolve links identically;
+        ``{}`` for a meeting with no video."""
         parts = resolve_video_parts(self.meeting_type, date)
-        if not parts:
-            return {}
-        links: Dict[int, str] = {}
-        for section in sections:
-            item = section.get("item_index")
-            t_start = section.get("t_start")
-            if item is None or t_start is None:
-                continue
-            if section.get("summary") == NOT_TAKEN_UP:
-                continue
-            link = video_deep_link(parts, int(t_start))
-            if link:
-                links[int(item)] = link
-        return links
+        return build_item_video_links(parts, sections)
 
     def process_for_date(self, date: str) -> None:
         # Rebuild the enriched .md from the canonical sections.json whenever a

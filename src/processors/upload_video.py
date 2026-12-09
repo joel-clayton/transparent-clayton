@@ -47,6 +47,13 @@ httplib2.RETRIES = 1
 # Maximum number of times to retry before giving up.
 MAX_RETRIES = 10
 
+# Resumable-upload chunk size. A finite size (vs. -1 = whole file in one request) lets
+# a large single-file meeting upload chunk-by-chunk and resume from the last good chunk
+# on a transient failure, instead of restarting the whole upload (TRA-203 made meetings
+# one video, so uploads are bigger). Must be a multiple of 256 KB per the YouTube API;
+# 100 MB = 400 * 256 KB.
+UPLOAD_CHUNKSIZE = 100 * 1024 * 1024
+
 # Always retry when these exceptions are raised.
 RETRIABLE_EXCEPTIONS = (httplib2.HttpLib2Error, IOError)
 
@@ -235,18 +242,14 @@ class VideoUploader(Processor):
         insert_request = self.service.videos().insert(
             part=",".join(body.keys()),
             body=body,
-            # The chunksize parameter specifies the size of each chunk of data, in
-            # bytes, that will be uploaded at a time. Set a higher value for
-            # reliable connections as fewer chunks lead to faster uploads. Set a lower
-            # value for better recovery on less reliable connections.
-            #
-            # Setting 'chunksize' equal to -1 in the code below means that the entire
-            # file will be uploaded in a single HTTP request. (If the upload fails,
-            # it will still be retried where it left off.) This is usually a best
-            # practice, but if you're using Python older than 2.6 or if you're
-            # running on App Engine, you should set the chunksize to something like
-            # 1024 * 1024 (1 megabyte).
-            media_body=MediaFileUpload(options["file"], chunksize=-1, resumable=True),
+            # Chunked resumable upload (UPLOAD_CHUNKSIZE per request) so a large
+            # single-file meeting resumes from the last good chunk on a transient
+            # failure rather than restarting. (-1 would send the whole file in one
+            # request — fine when meetings were split into ~1-hour parts, risky now
+            # that each meeting is one video.)
+            media_body=MediaFileUpload(
+                options["file"], chunksize=UPLOAD_CHUNKSIZE, resumable=True
+            ),
         )
 
         return self.resumable_upload(insert_request)
@@ -257,6 +260,10 @@ class VideoUploader(Processor):
         retry = 0
         video_id = ""
         while response is None:
+            # Reset per chunk: with chunked uploads this loop runs once per chunk, so a
+            # transient error on one chunk must not make every later (successful) chunk
+            # re-enter the retry branch and eventually exit() mid-upload.
+            error = None
             try:
                 self.logger.info("Uploading file...")
                 status, response = request.next_chunk()  # type: ignore
@@ -267,7 +274,10 @@ class VideoUploader(Processor):
                             'Video id "%s" was successfully uploaded.' % video_id
                         )
                     else:
-                        exit(
+                        # Raise (not exit()/SystemExit) so callers' `except Exception`
+                        # can catch it — e.g. the migration script that must report and
+                        # move on rather than die with a bare traceback.
+                        raise RuntimeError(
                             "The upload failed with an unexpected response: %s"
                             % response
                         )
@@ -286,7 +296,10 @@ class VideoUploader(Processor):
                 self.logger.error(error)
                 retry += 1
                 if retry > MAX_RETRIES:
-                    exit("No longer attempting to retry.")
+                    # Raise (not exit()/SystemExit) so callers can catch it.
+                    raise RuntimeError(
+                        "No longer attempting to retry after %d retries." % retry
+                    )
 
                 max_sleep = 2**retry
                 sleep_seconds = random.random() * max_sleep
@@ -294,6 +307,11 @@ class VideoUploader(Processor):
                     "Sleeping %f seconds and then retrying..." % sleep_seconds
                 )
                 time.sleep(sleep_seconds)
+            else:
+                # A chunk succeeded: clear the consecutive-failure budget so MAX_RETRIES
+                # caps a run of back-to-back failures, not total blips across a large
+                # multi-chunk upload that is otherwise making steady progress.
+                retry = 0
         return video_id
 
     def gather_dates(self, dir_path: str) -> List:
@@ -481,6 +499,10 @@ class VideoUploader(Processor):
         return cc_meeting_detail.get("key", "")
 
     def process_for_date(self, date: str) -> None:
+        # The id of the video uploaded on the most recent call, or None if skipped.
+        # The stage ignores it; the TRA-203 Part B re-upload migration reads it to
+        # repoint video_link to the fresh single video.
+        self.last_uploaded_video_id: str | None = None
         if not self.service:
             self.service = self.authenticate()  # reassign, not a no-op
         if not self._playlists_fetched:
@@ -513,6 +535,10 @@ class VideoUploader(Processor):
             video_id = self.initialize_upload(options)
             if not video_id:
                 raise Exception("No Video ID returned")
+            # The video is live now — record it before the best-effort playlist/duration
+            # steps, so a failure there doesn't make a caller (the TRA-203 migration)
+            # treat an already-live upload as failed and roll the wrong things back.
+            self.last_uploaded_video_id = video_id
             self.add_video_to_playlist(playlist_id, video_id)
             self._record_video_duration(str(options["title"]), date)
         except HttpError as e:

@@ -72,6 +72,28 @@ def video_deep_link(parts: Sequence[VideoPart], t_start: int) -> Optional[str]:
     return None
 
 
+def build_item_video_links(
+    parts: Sequence[VideoPart], sections: List[Mapping]
+) -> Mapping[int, str]:
+    """``{item_index: video deep link}`` for each *taken* section with a timestamp, via
+    :func:`video_deep_link`. The one place this section→link mapping lives, so the wiki
+    summary (enrich) and the PDF can't drift: both skip items never taken up and omit any
+    item :func:`video_deep_link` can't place (e.g. a multi-part meeting missing a
+    duration)."""
+    links: dict[int, str] = {}
+    for section in sections:
+        item = section.get("item_index")
+        t_start = section.get("t_start")
+        if item is None or t_start is None:
+            continue
+        if section.get("summary") == NOT_TAKEN_UP:
+            continue
+        link = video_deep_link(parts, int(t_start))
+        if link:
+            links[int(item)] = link
+    return links
+
+
 def _section_block(
     section: Mapping,
     video_url: str | None = None,

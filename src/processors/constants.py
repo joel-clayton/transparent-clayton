@@ -18,7 +18,8 @@ CONTENT_DETAILS = dict(
 VIDEO_DATE_KEY: str = "key"
 PUBLIC_VIDEO_STATUS = "public"
 VIDEO_CATEGORY_ID = 25
-VIDEO_SEGMENT_TIME = 3600
+# One segment longer than any meeting -> one video per meeting (TRA-203). The old
+# size-based split into VIDEO_SEGMENT_TIME (3600s) chunks was removed.
 VIDEO_LARGE_SEGMENT_TIME = 60 * 60 * 12
 CC_MTG_FILE_TEMPLATE = "City Council Meeting {} - City of Clayton{}"
 CC_MTG_FILE_TEMPLATE_YT_DLP = "City Council Meeting {} - City of Clayton.%(ext)s"

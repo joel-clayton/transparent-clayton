@@ -181,7 +181,6 @@ def render_summary_pdf(meeting: PdfMeeting) -> bytes:
                 new_y=YPos.NEXT,
                 link=watch_url,
             )
-        item_index = s.get("item_index")
         transcript_url = (
             (meeting.transcript_links or {}).get(item_index)
             if item_index is not None

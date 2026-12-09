@@ -295,6 +295,72 @@ class TestPlaylistBucketing(unittest.TestCase):
         create.assert_called_once_with("2024")
 
 
+class TestUploadChunkSize(unittest.TestCase):
+    def test_chunksize_is_a_valid_resumable_multiple_of_256kb(self):
+        # YouTube's resumable upload requires the chunk size to be a multiple of 256 KB;
+        # a finite value (not -1) is what enables chunk-level resume for large uploads.
+        from src.processors.upload_video import UPLOAD_CHUNKSIZE
+
+        self.assertGreater(UPLOAD_CHUNKSIZE, 0)
+        self.assertEqual(UPLOAD_CHUNKSIZE % (256 * 1024), 0)
+
+
+class TestResumableUploadErrorReset(unittest.TestCase):
+    def test_stale_error_does_not_re_trigger_on_later_good_chunks(self):
+        # One transient error, then many good chunks: `error` must be cleared per chunk
+        # so the good chunks don't keep re-entering the retry branch and exit().
+        from src.processors.upload_video import MAX_RETRIES
+
+        uploader = make_uploader(VideoUploader)
+        request = MagicMock()
+        request.next_chunk.side_effect = (
+            [IOError("transient blip")]
+            + [(MagicMock(), None)] * (MAX_RETRIES + 5)
+            + [(MagicMock(), {"id": "vid123"})]
+        )
+        with (
+            patch("src.processors.upload_video.time.sleep"),
+            patch("src.processors.upload_video.random.random", return_value=0),
+        ):
+            self.assertEqual(uploader.resumable_upload(request), "vid123")
+
+    def test_non_consecutive_blips_do_not_exhaust_the_retry_budget(self):
+        # Many transient errors, EACH followed by a successful chunk, across a large
+        # upload. retry must reset on success so MAX_RETRIES caps consecutive failures,
+        # not total blips over a steadily-progressing multi-chunk upload.
+        from src.processors.upload_video import MAX_RETRIES
+
+        uploader = make_uploader(VideoUploader)
+        request = MagicMock()
+        # (MAX_RETRIES + 3) errors total, none back-to-back -> would exit() without reset.
+        interleaved: list = []
+        for _ in range(MAX_RETRIES + 3):
+            interleaved.append(IOError("transient blip"))
+            interleaved.append((MagicMock(), None))
+        request.next_chunk.side_effect = interleaved + [(MagicMock(), {"id": "vid123"})]
+        with (
+            patch("src.processors.upload_video.time.sleep"),
+            patch("src.processors.upload_video.random.random", return_value=0),
+        ):
+            self.assertEqual(uploader.resumable_upload(request), "vid123")
+
+    def test_retry_exhaustion_raises_catchable_error_not_systemexit(self):
+        # Exhausting retries must raise a normal Exception (catchable by callers'
+        # `except Exception`), not exit()/SystemExit which would escape it.
+        from src.processors.upload_video import MAX_RETRIES
+
+        uploader = make_uploader(VideoUploader)
+        request = MagicMock()
+        request.next_chunk.side_effect = [IOError("down")] * (MAX_RETRIES + 1)
+        with (
+            patch("src.processors.upload_video.time.sleep"),
+            patch("src.processors.upload_video.random.random", return_value=0),
+        ):
+            with self.assertRaises(Exception) as ctx:
+                uploader.resumable_upload(request)
+        self.assertNotIsInstance(ctx.exception, SystemExit)
+
+
 class TestRecordVideoDuration(unittest.TestCase):
     def test_probes_local_file_and_stores_duration_keyed_like_the_link(self):
         uploader = make_uploader(VideoUploader)  # City Council
