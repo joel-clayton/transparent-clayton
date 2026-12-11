@@ -23,7 +23,6 @@ from src.constants import (
     DATE_FORMAT,
 )
 from src.processors.constants import (
-    EARLIEST,
     WIKI_MTG_TABLE_DATA,
     WIKI_AI_SECTION,
     WIKI_MTG_SECTION_TITLE,
@@ -668,7 +667,6 @@ class WikiUpdater(Processor):
         if members:
             r.srem(refresh_key, *members)
 
-    def process(self, floor: datetime = EARLIEST) -> None:
+    def before_run(self) -> None:
         self._refresh_upgraded_meetings()
-        super().process(floor)
         self.update_transparency_page()

@@ -9,12 +9,12 @@ Google Drive archiver then uploads from these copies.
 import logging
 
 from src.meeting_types import CITY_COUNCIL, MeetingType
+from src.processors.batch import run_batch
 from src.processors.helpers.document_store import (
     docs_to_archive,
     ensure_document_on_disk,
     meetings_with_documents,
 )
-from src.scrapers.alerting import AlertLevel, alert
 
 
 class DocumentDownloader:
@@ -23,28 +23,24 @@ class DocumentDownloader:
         self.logger = logging.getLogger(f"{__name__}::DocumentDownloader")
 
     def process(self) -> None:
-        failures: list[str] = []
-        for meeting_key, detail in meetings_with_documents(self.meeting_type):
-            for label, url in docs_to_archive(detail).items():
-                try:
-                    ensure_document_on_disk(self.meeting_type, meeting_key, label, url)
-                except Exception as exc:
-                    # One document's failure must not block the rest; it stays
-                    # absent and is retried next run.
-                    self.logger.error(
-                        "Failed to save document %r for %s: %s",
-                        label,
-                        meeting_key,
-                        exc,
-                    )
-                    failures.append(f"{meeting_key} / {label}: {exc}")
+        # One item per document (TRA-134/126). The shared batch contract isolates
+        # each document's failure, leaves it absent for retry, and raises one
+        # batched actionable alert so persistent failures are visible, not just
+        # logged.
+        items = [
+            (meeting_key, label, url)
+            for meeting_key, detail in meetings_with_documents(self.meeting_type)
+            for label, url in docs_to_archive(detail).items()
+        ]
 
-        if failures:
-            # Surface a batched, actionable alert like the other pipeline stages
-            # (TRA-126), so persistently failing document downloads are visible
-            # rather than only logged.
-            alert(
-                AlertLevel.ACTIONABLE,
-                f"{len(failures)} {self.meeting_type.display_name} document(s) "
-                "failed to save this run:\n- " + "\n- ".join(failures),
-            )
+        def save(item: tuple[str, str, str]) -> None:
+            meeting_key, label, url = item
+            ensure_document_on_disk(self.meeting_type, meeting_key, label, url)
+
+        run_batch(
+            items,
+            save,
+            label=f"{self.meeting_type.display_name} document(s)",
+            logger=self.logger,
+            describe=lambda item: f"{item[0]} / {item[1]}",
+        )

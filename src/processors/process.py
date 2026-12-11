@@ -21,7 +21,7 @@ from src.storage_layout import (
     resolve_existing_file,
     write_dir_for_bucket,
 )
-from src.scrapers.alerting import AlertLevel, alert
+from src.processors.batch import run_batch
 from src.util import get_datetime_string_from_string, get_date_string_from_string
 
 
@@ -33,6 +33,10 @@ class Processor:
     # Subclasses whose process_for_date floors (e.g. the transcript uploader) read
     # this so a backfill's lower floor reaches them too.
     _floor: datetime = EARLIEST
+    # Whether the shared loop drops dates before ``process()``'s floor. True for
+    # every stage keyed on meeting dates; the downloader sets it False because its
+    # worklist (SCRAPED_KEY) is already bounded and is not date-floored.
+    applies_floor: bool = True
 
     def __init__(self) -> None:
         self.logger = logging.getLogger(f"{__name__}::{self.job_type.name}")
@@ -130,44 +134,45 @@ class Processor:
     def process_for_date(self, date: str) -> None:
         raise NotImplementedError
 
+    def before_run(self) -> None:
+        """Hook run once before the batch, for setup that must precede any
+        per-date work — e.g. recording pre-existing ("legacy") summaries, or
+        stripping wiki entries flagged for refresh so the normal pass re-adds
+        them. Default: nothing. Subclasses override this instead of re-wrapping
+        ``process`` so the batch contract below stays in one place (TRA-207)."""
+
+    def _after_floor(self, date_str: str, floor: datetime) -> bool:
+        """Whether ``date_str`` is on or after ``floor``. An unparseable date is
+        kept (returns True) so it reaches ``process_for_date`` and surfaces as a
+        real failure rather than being silently dropped."""
+        dt = self.extract_datetime_object(date_str)
+        return dt is None or dt >= floor
+
+    def _mark_processed(self, date_str: str) -> None:
+        # Mark done only after process_for_date succeeds (run_batch calls this as
+        # its on_success), so a failed date stays unmarked and is retried next run.
+        r.hset(self.redis_key, date_str, 1)
+        self.log_complete_for_date(date_str)
+
     def process(self, floor: datetime = EARLIEST) -> None:
         # ``floor`` is the earliest meeting date this run will process. It defaults
         # to EARLIEST (the live pipeline is post-floor only); the history backfill
         # passes a lower floor to reach the pre-floor archive, without changing the
         # floor for the hourly worker.
         self._floor = floor
+        self.before_run()
         missing_dates: List[str] = self.get_most_recent_missing_dates()
         self.logger.debug(f"Missing dates for job {self.job_type}: {missing_dates}")
-        failures: List[str] = []
-        for missing_date in missing_dates:
-            try:
-                datetime_str = get_datetime_string_from_string(missing_date)
-                if datetime_str:
-                    dt = datetime.strptime(datetime_str, DATETIME_FORMAT)
-                else:
-                    dt = datetime.strptime(
-                        get_date_string_from_string(missing_date), DATE_FORMAT
-                    )
-                if dt < floor:
-                    continue
-                self.process_for_date(missing_date)
-                # Mark done only after process_for_date succeeds; a raise below
-                # leaves the date unmarked so the next run retries it.
-                r.hset(self.redis_key, missing_date, 1)
-            except Exception as e:
-                # One meeting's failure must not abort the rest of the batch
-                # (previously this re-raised, blocking every meeting behind it).
-                # Log it, collect it, and continue; a batched alert is sent below.
-                self.logger.error(
-                    "Failed %s for %s: %s", self.job_type.name, missing_date, e
-                )
-                failures.append(f"{missing_date}: {e}")
-
-        if failures:
-            alert(
-                AlertLevel.ACTIONABLE,
-                f"{len(failures)} {self.job_type.name} meeting(s) failed this run:"
-                "\n- " + "\n- ".join(failures),
-            )
+        if self.applies_floor:
+            missing_dates = [d for d in missing_dates if self._after_floor(d, floor)]
+        # The shared batch contract: process each date, isolate failures, mark
+        # only on success, and raise one batched alert (see batch.run_batch).
+        run_batch(
+            missing_dates,
+            self.process_for_date,
+            label=f"{self.job_type.name} meeting(s)",
+            logger=self.logger,
+            on_success=self._mark_processed,
+        )
         self.clean_up()
         self.logger.info(f"{self.job_type} is Done")

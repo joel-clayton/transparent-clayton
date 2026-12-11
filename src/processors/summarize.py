@@ -18,14 +18,12 @@ from typing import List
 
 from celery_app import r
 from src.constants import LEGACY_SUMMARY_KEY, SUMMARIZED_KEY
-from src.processors.constants import EARLIEST
 from src.processors.helpers.document_store import find_document
 from src.processors.helpers.ollama_client import generate
 from src.processors.helpers.pdf_text import pdf_to_text
 from src.processors.process import Processor
 from src.settings import SUMMARIES_DIR, SUMMARIZER_MODEL, TRANSCRIBED_DIR
 from src.types import MEETING_TYPE_BY_SOURCE, JobType, SourceType
-from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
@@ -73,10 +71,9 @@ class Summarizer(Processor):
         if legacy:
             r.sadd(self.meeting_type.redis_key(LEGACY_SUMMARY_KEY), *legacy)
 
-    def process(self, floor: datetime = EARLIEST) -> None:
+    def before_run(self) -> None:
         # Record pre-existing summaries as legacy before generating any new ones.
         self._record_legacy_summaries()
-        super().process(floor)
 
     def process_for_date(self, date: str) -> None:
         transcript_path = self.construct_filepath_for_date(date, self.input_job_type)

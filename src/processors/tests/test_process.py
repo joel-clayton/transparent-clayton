@@ -287,7 +287,7 @@ class TestProcessContinuesOnError(unittest.TestCase):
             ),
             patch.object(processor, "process_for_date", side_effect=process_for_date),
             patch("src.processors.process.r") as mock_r,
-            patch("src.processors.process.alert") as mock_alert,
+            patch("src.processors.batch.alert") as mock_alert,
         ):
             processor.process()
         marked = [call.args[1] for call in mock_r.hset.call_args_list]
@@ -307,6 +307,72 @@ class TestProcessContinuesOnError(unittest.TestCase):
         processed, marked, mock_alert = self._run(failing=set())
         self.assertEqual(marked, self.DATES)
         mock_alert.assert_not_called()
+
+
+class TestProcessHooks(unittest.TestCase):
+    """The template-method seams subclasses use instead of re-owning the loop."""
+
+    def test_before_run_runs_once_before_any_date(self):
+        processor = _StubProcessor()
+        order: list[str] = []
+
+        with (
+            patch.object(
+                processor, "before_run", side_effect=lambda: order.append("before")
+            ),
+            patch.object(
+                processor, "get_most_recent_missing_dates", return_value=["2026-05-08"]
+            ),
+            patch.object(
+                processor,
+                "process_for_date",
+                side_effect=lambda d: order.append(f"process:{d}"),
+            ),
+            patch("src.processors.process.r"),
+            patch("src.processors.batch.alert"),
+        ):
+            processor.process()
+
+        # before_run fires first, then the per-date work.
+        self.assertEqual(order, ["before", "process:2026-05-08"])
+
+    def test_applies_floor_false_keeps_dates_below_the_floor(self):
+        processor = _StubProcessor()
+        processor.applies_floor = False
+        processed: list[str] = []
+
+        with (
+            patch.object(
+                processor, "get_most_recent_missing_dates", return_value=["2020-01-01"]
+            ),
+            patch.object(processor, "process_for_date", side_effect=processed.append),
+            patch("src.processors.process.r"),
+            patch("src.processors.batch.alert"),
+        ):
+            # A high floor would normally drop this 2020 date; applies_floor=False
+            # (the downloader's setting) means the worklist is trusted as-is.
+            processor.process(floor=datetime(2026, 1, 1))
+
+        self.assertEqual(processed, ["2020-01-01"])
+
+    def test_applies_floor_true_drops_dates_below_the_floor(self):
+        processor = _StubProcessor()  # applies_floor defaults True
+        processed: list[str] = []
+
+        with (
+            patch.object(
+                processor,
+                "get_most_recent_missing_dates",
+                return_value=["2020-01-01", "2026-06-01"],
+            ),
+            patch.object(processor, "process_for_date", side_effect=processed.append),
+            patch("src.processors.process.r"),
+            patch("src.processors.batch.alert"),
+        ):
+            processor.process(floor=datetime(2026, 1, 1))
+
+        # Only the date on/after the floor is processed.
+        self.assertEqual(processed, ["2026-06-01"])
 
 
 if __name__ == "__main__":

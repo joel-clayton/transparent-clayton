@@ -7,13 +7,9 @@ from typing import Any, List
 
 import requests
 
-from datetime import datetime
-
 from celery_app import r
 from src.constants import DETAIL_KEY, SCRAPED_KEY, DOWNLOADED_KEY
-from src.processors.constants import EARLIEST
 from src.processors.process import Processor
-from src.scrapers.alerting import AlertLevel, alert
 from src.settings import DOWNLOADED_DIR
 from src.storage_layout import write_dir_for_bucket
 from src.types import JobType, SourceType, MEETING_TYPE_BY_SOURCE
@@ -55,43 +51,20 @@ class Downloader(Processor):
     def gather_output_dates(self) -> List:
         return self.gather_dates(DOWNLOADED_DIR)
 
-    def process(self, floor: datetime = EARLIEST) -> None:
-        # ``floor`` is accepted to match the base signature but unused: downloads are
-        # gated by the scraped worklist (SCRAPED_KEY), not a date floor.
-        meetings_to_download = self.get_most_recent_missing_dates()
-        if not meetings_to_download:
-            return None
+    # Downloads are gated by the scraped worklist (SCRAPED_KEY), which is already
+    # bounded, so the base loop must not additionally drop dates below its floor.
+    applies_floor = False
 
-        failures: List[str] = []
-        for date in meetings_to_download:
-            try:
-                outfile = self.construct_filepath_for_date(date)
-                if os.path.exists(outfile):
-                    self.logger.info(
-                        "Found outfile, skipping download...",
-                        extra={date: date, outfile: outfile},
-                    )
-                    continue
-                self._download_one(date, outfile)
-                # Mark done only after a successful download; a raise leaves the
-                # date unmarked so the next run retries it.
-                r.hset(self.redis_key, date, 1)
-                self.log_complete_for_date(date=date)
-            except Exception as exc:
-                # One meeting's failure (e.g. a Granicus 404 or unresolved media
-                # URL) must not abort the rest of the batch — previously this
-                # re-raised, blocking every meeting behind it. Log, collect, and
-                # continue; a batched alert is sent below.
-                self.logger.error("Failed %s for %s: %s", self.job_type.name, date, exc)
-                failures.append(f"{date}: {exc}")
-
-        if failures:
-            alert(
-                AlertLevel.ACTIONABLE,
-                f"{len(failures)} {self.job_type.name} meeting(s) failed this run:"
-                "\n- " + "\n- ".join(failures),
-            )
-        return None
+    def process_for_date(self, date: str) -> None:
+        outfile = self.construct_filepath_for_date(date)
+        if os.path.exists(outfile):
+            # Already on disk (rare — gather_output_dates normally excludes it);
+            # nothing to download, and the base loop still records it as done.
+            self.logger.info("Found %s, skipping download", outfile)
+            return
+        # Let yt-dlp/ffmpeg/Granicus errors propagate; the base loop isolates this
+        # meeting's failure, leaves it unmarked for retry, and batches the alert.
+        self._download_one(date, outfile)
 
     def _download_one(self, date: str, outfile: str) -> None:
         details_str: bytes | None = r.hget(

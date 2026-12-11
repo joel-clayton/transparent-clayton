@@ -87,8 +87,8 @@ class TestDownloaderProcessContinuesOnError(unittest.TestCase):
                 side_effect=lambda d: f"/nope/{d}.mp4",
             ),
             patch("src.processors.download.os.path.exists", return_value=False),
-            patch("src.processors.download.r") as mock_r,
-            patch("src.processors.download.alert") as mock_alert,
+            patch("src.processors.process.r") as mock_r,
+            patch("src.processors.batch.alert") as mock_alert,
         ):
             downloader.process()
         marked = [call.args[1] for call in mock_r.hset.call_args_list]
