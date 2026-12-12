@@ -32,6 +32,7 @@ from src.constants import (
     DOCS_ARCHIVED_KEY,
 )
 from src.meeting_types import CITY_COUNCIL, MeetingType
+from src.processors.batch import run_batch
 from src.processors.helpers.document_store import (
     ARCHIVABLE_PIPELINE_CLASSES as _ARCHIVABLE,
     docs_to_archive,
@@ -100,15 +101,20 @@ class DocumentUploader:
         )
 
     def process(self) -> None:
-        for meeting_key, detail in self._unarchived_meetings():
-            try:
-                self._archive_meeting(meeting_key, detail)
-            except Exception as exc:
-                # One meeting's failure must not abort the rest; it stays out of
-                # docs_archived and is retried next run.
-                self.logger.error(
-                    "Failed to archive documents for %s: %s", meeting_key, exc
-                )
+        # One item per meeting. The shared batch contract isolates each meeting's
+        # failure (it stays out of docs_archived — marked inside _archive_meeting
+        # only on success — and is retried next run) and raises one batched alert,
+        # which this stage previously lacked (it only logged failures).
+        def archive(item: tuple[str, dict]) -> None:
+            self._archive_meeting(item[0], item[1])
+
+        run_batch(
+            self._unarchived_meetings(),
+            archive,
+            label=f"{self.meeting_type.display_name} document upload(s)",
+            logger=self.logger,
+            describe=lambda item: item[0],
+        )
 
     def _unarchived_meetings(self) -> list[tuple[str, dict]]:
         archived = {

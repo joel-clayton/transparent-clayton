@@ -22,7 +22,6 @@ from typing import List
 
 from celery_app import r
 from src.constants import ENRICHED_KEY, LEGACY_SUMMARY_KEY, SUMMARIZED_KEY
-from src.processors.constants import EARLIEST
 from src.processors.helpers.agenda_items import (
     AgendaItem,
     agenda_from_packet,
@@ -187,10 +186,9 @@ class RagIndexer(Processor):
             self.meeting_type.transcript_anchor_key_template.format(meeting_key=date)
         )
 
-    def process(self, floor: datetime = EARLIEST) -> None:
+    def before_run(self) -> None:
         self._record_legacy_summaries()
         self._heal_missing_markdown()
-        super().process(floor)
 
     # --- paths ---------------------------------------------------------------
     def _sections_json_path(self, date: str) -> str:

@@ -21,7 +21,7 @@ class TestDocumentDownloader(unittest.TestCase):
                 "src.processors.download_docs.ensure_document_on_disk",
                 side_effect=ensure,
             ),
-            patch("src.processors.download_docs.alert") as alert,
+            patch("src.processors.batch.alert") as alert,
         ):
             DocumentDownloader(CITY_COUNCIL).process()
         return alert
