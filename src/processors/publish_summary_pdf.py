@@ -73,23 +73,20 @@ from src.processors.upload_transcript import (
 )
 from src.settings import PDFS_DIR, SUMMARIES_DIR
 from src.storage_layout import resolve_existing_file, write_dir_for_bucket
-from src.types import MEETING_TYPE_BY_SOURCE, JobType, SourceType
+from src.types import JobType, SourceType
 from src.util import send_to_discord_bots
 
 
 class SummaryPdfSharer(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.job_type = JobType.PUBLISH_SUMMARY_PDF
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(SUMMARY_PDF_SHARED_KEY)
+    job_type = JobType.PUBLISH_SUMMARY_PDF
+    ledger_key = SUMMARY_PDF_SHARED_KEY
+
+    def __init__(self, source_type: SourceType) -> None:
+        super().__init__(source_type)
         self.service = self._authenticate()
         self.type_parent_id = find_or_create_type_folder(
             self.service, self.meeting_type
         )
-        super().__init__()
 
     # --- worklist ---------------------------------------------------------------
     def gather_input_dates(self) -> List:

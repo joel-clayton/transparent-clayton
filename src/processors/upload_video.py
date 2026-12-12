@@ -24,7 +24,7 @@ from src.constants import (
 from src.processors.process import Processor
 from src.settings import COMPRESSED_DIR, YOUTUBE_CLIENT_SECRET_FILE
 from src.storage_layout import iter_stage_files
-from src.types import JobType, SourceType, type_stubs, Meeting, MEETING_TYPE_BY_SOURCE
+from src.types import JobType, SourceType, type_stubs, Meeting
 from src.processors.constants import (
     PUBLIC_VIDEO_STATUS,
     VIDEO_CATEGORY_ID,
@@ -85,17 +85,11 @@ MAX_UPLOADS_PAGES = 200  # safety cap on pagination (~10k videos at 50/page)
 
 class VideoUploader(Processor):
     source_dir: str
-    job_type: JobType
-    source_type: SourceType
-    redis_key: str
+    job_type = JobType.UPLOAD_VIDEO
+    ledger_key = VIDEO_UPLOADED_KEY
 
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.job_type = JobType.UPLOAD_VIDEO
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(VIDEO_UPLOADED_KEY)
+    def __init__(self, source_type: SourceType) -> None:
+        super().__init__(source_type)
         self.service = self.authenticate()
         # year -> playlist id, for this meeting type only; populated by get_playlists.
         self.playlists_by_year: dict[str, str] = {}
@@ -107,7 +101,6 @@ class VideoUploader(Processor):
         # safely created — the real playlist may be on an unlisted page).
         self._playlists_truncated = False
         self.videos: dict = {}
-        super().__init__()
 
     def authenticate(self):  # type: ignore
         credentials = load_credentials(

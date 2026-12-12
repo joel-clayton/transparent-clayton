@@ -11,6 +11,7 @@ from celery_app import app, r
 from src.constants import SCRAPED_KEY, EXITED_EARLY
 from src.meeting_types import MeetingType
 from src.processors.compress import Compressor
+from src.processors.dispatch import run_across_types
 from src.processors.download import Downloader
 from src.processors.download_docs import DocumentDownloader
 from src.processors.extract import Extractor
@@ -128,18 +129,17 @@ def get_cc_meeting_details_for_download() -> None:
         raise Ignore(f"Something has gone pear-shaped: {e}")
 
 
-# Each stage runs once per configured meeting type. Processors keyed by the
-# SourceType enum take it directly; the scraper-side archiver takes a MeetingType.
+# Each stage runs once per configured meeting type via run_across_types (the one
+# place the per-type fan-out lives); every processor is keyed by the SourceType
+# enum and derives its MeetingType internally.
 @app.task
 def download_cc_meeting_video() -> None:
-    for source_type in MEETING_TYPE_BY_SOURCE:
-        Downloader(source_type).process()
+    run_across_types(Downloader)
 
 
 @app.task
 def compress_cc_meeting_video() -> None:
-    for source_type in MEETING_TYPE_BY_SOURCE:
-        Compressor(source_type).process()
+    run_across_types(Compressor)
 
 
 @app.task
@@ -149,22 +149,19 @@ def upload_cc_meeting_video() -> None:
 
 @app.task
 def extract_cc_meeting_audio() -> None:
-    for source_type in MEETING_TYPE_BY_SOURCE:
-        Extractor(source_type).process()
+    run_across_types(Extractor)
 
 
 @app.task
 def transcribe_cc_meeting_audio() -> None:
-    for source_type in MEETING_TYPE_BY_SOURCE:
-        Transcriber(source_type).process()
+    run_across_types(Transcriber)
 
 
 @app.task
 def download_cc_meeting_docs() -> None:
     # Always-on: persist each meeting's documents to disk regardless of whether
     # Google Drive publishing is enabled.
-    for meeting_type in MEETING_TYPE_BY_SOURCE.values():
-        DocumentDownloader(meeting_type).process()
+    run_across_types(DocumentDownloader)
 
 
 @app.task
@@ -182,8 +179,7 @@ def summarize_cc_meeting() -> None:
     # Section engine (TRA-176 increment 2): per-agenda-item summaries + RAG index,
     # writing the same Summaries/*.md the wiki consumes. Supersedes the whole-meeting
     # Summarizer at this stage slot.
-    for source_type in MEETING_TYPE_BY_SOURCE:
-        RagIndexer(source_type).process()
+    run_across_types(RagIndexer)
     # Free the large generate models once the stage is done so the ~15GB section
     # model does not sit resident (Ollama's default keep-alive) while the rest of the
     # pipeline needs memory. The embedding model (nomic, ~275MB) is left for Ollama's
@@ -203,8 +199,7 @@ def enrich_cc_meeting() -> None:
     # a pass-through over the summary's .md; section deep links land here later.
     # Always-on local stage, like summarize — it degrades to a no-op flag when a
     # meeting has nothing extra to link.
-    for source_type in MEETING_TYPE_BY_SOURCE:
-        Enricher(source_type).process()
+    run_across_types(Enricher)
 
 
 @app.task

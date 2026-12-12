@@ -31,7 +31,6 @@ from src.constants import (
     DETAIL_KEY,
     DOCS_ARCHIVED_KEY,
 )
-from src.meeting_types import CITY_COUNCIL, MeetingType
 from src.processors.batch import run_batch
 from src.processors.helpers.document_store import (
     ARCHIVABLE_PIPELINE_CLASSES as _ARCHIVABLE,
@@ -52,6 +51,7 @@ from src.processors.upload_transcript import (
     DRIVE_TOKEN_FILE,
     SCOPES,
 )
+from src.types import MEETING_TYPE_BY_SOURCE, SourceType
 from src.util import get_year_string_from_string
 
 logger = logging.getLogger(__name__)
@@ -83,8 +83,11 @@ def _file_link_or_raise(resource: dict, name: str) -> str:
 
 
 class DocumentUploader:
-    def __init__(self, meeting_type: MeetingType = CITY_COUNCIL) -> None:
-        self.meeting_type = meeting_type
+    # Not a Processor subclass (it loops over archivable meetings, not dates), but
+    # it shares the one dispatch contract: constructed from a SourceType, run via
+    # process(). It derives its MeetingType the same way the base Processor does.
+    def __init__(self, source_type: SourceType) -> None:
+        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
         self.logger = logging.getLogger(f"{__name__}::DocumentUploader")
         credentials = load_credentials(
             scopes=SCOPES,

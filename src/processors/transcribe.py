@@ -8,7 +8,7 @@ from celery_app import r
 from src.constants import NO_AUDIO_KEY, TRANSCRIPT_UPLOADED_KEY
 from src.processors.process import Processor
 from src.settings import EXTRACTED_AUDIO_DIR, TRANSCRIBED_DIR
-from src.types import SourceType, JobType, MEETING_TYPE_BY_SOURCE
+from src.types import JobType
 from src.secrets import ASSEMBLY_AI_AUTH_KEY
 
 base_url = "https://api.assemblyai.com"
@@ -26,15 +26,9 @@ def _is_no_audio_error(message: str) -> bool:
 
 
 class Transcriber(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.input_job_type = JobType.EXTRACT_AUDIO
-        self.job_type = JobType.TRANSCRIBE_AUDIO
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(TRANSCRIPT_UPLOADED_KEY)
-        super().__init__()
+    input_job_type = JobType.EXTRACT_AUDIO
+    job_type = JobType.TRANSCRIBE_AUDIO
+    ledger_key = TRANSCRIPT_UPLOADED_KEY
 
     def _no_audio_dates(self) -> set[str]:
         """Meeting keys recorded as having no spoken audio (never re-attempted)."""

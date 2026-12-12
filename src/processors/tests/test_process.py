@@ -9,11 +9,13 @@ from src.types import JobType, SourceType
 
 
 class _StubProcessor(Processor):
+    ledger_key = "stub"
+
     def __init__(self, job_type=JobType.DOWNLOAD):
+        # job_type varies per test and names the logger, so set it before the base
+        # constructor derives source_type/meeting_type/redis_key from the ledger key.
         self.job_type = job_type
-        self.source_type = SourceType.CITY_COUNCIL_MEETING
-        self.redis_key = "stub.cc_mtg"
-        super().__init__()
+        super().__init__(SourceType.CITY_COUNCIL_MEETING)
 
 
 class TestExtractDateOrDatetime(unittest.TestCase):
