@@ -13,6 +13,15 @@ flowchart TD
     A --> H(WikiUpdater)
 ```
 
+## Requirements
+
+### YouTube
+Uploading full-length meeting videos requires a **verified Google application**. An
+unverified app (and an unverified channel) is capped at short uploads — around 15
+minutes — which is far too short for a multi-hour meeting. Verifying the Google Cloud
+application the pipeline authenticates through (and the destination channel) lifts the
+limit so a whole meeting can be uploaded as a single video.
+
 ## Unit Tests
 `pipenv run python -m unittest discover`
 

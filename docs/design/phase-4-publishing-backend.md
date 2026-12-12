@@ -1,6 +1,11 @@
-# Phase 4 publishing backend: MediaWiki vs. microfeed vs. MkDocs
+# Phase 4 publishing backend: MediaWiki vs. microfeed vs. static SSG
 
-Status: **Decided — MkDocs (static, content-repo per city, Cloudflare).** Design discussion, 2026-10.
+Status: **Decided — Zensical (static, content-repo per city, Cloudflare Workers
+Static Assets).** The 2026-10 design discussion chose MkDocs; the tool was refined
+to **Zensical** (the Material for MkDocs team's SSG successor) on 2026-10-22 — see
+the *Update (2026-12-10)* section below. The hosting target was locked to
+**Cloudflare Workers Static Assets** on 2026-12-10 (Decision 5 / TRA-161). The
+architecture (static SSG → per-city content repo → Cloudflare) is unchanged.
 
 ## Context
 
@@ -32,7 +37,7 @@ swappable target — the source of truth stays on disk/in the pipeline.
   project with a Cloudflare-specific, less-proven write API. Ruled out because it
   drops the wiki-style structure we want to keep.
 
-### 3. MkDocs (static site generator) — **chosen**
+### 3. Static site generator (MkDocs → Zensical) — **chosen**
 - **For:**
   - **Python-native** → low integration friction; reuses the page-rendering logic
     already in `update_wiki.py` (emit Markdown instead of calling `pywikibot`).
@@ -59,11 +64,18 @@ swappable target — the source of truth stays on disk/in the pipeline.
    single-authorship concern: each city's content repo can be opened to **trusted
    maintainers** who edit via normal git PRs — collaborative editing without a
    server or a CMS, and without in-browser editing (which we don't need yet).
-2. **Hosting: Cloudflare — cheapest/easiest wins.** Lean toward **Cloudflare
-   Pages** (git-connected, builds on commit, effectively free). **Workers Static
-   Assets** is the alternative if we later want dynamic routes on the same origin
-   (e.g. an `/ask` endpoint proxying the Phase 3 RAG server, redirects, feeds) —
-   static docs + a thin Worker is a clean hybrid we can adopt without migrating.
+2. **Hosting: Cloudflare Workers Static Assets** (locked 2026-12-10 on TRA-161;
+   the 2026-10 draft leaned toward Pages). Deploy via `wrangler` from each city's
+   content-repo CI, consolidating onto the $5/mo Workers Paid plan we already pay
+   for, and keeping the door open for a same-origin dynamic `/ask` route proxying
+   the Phase 3 RAG server. **Cloudflare Pages** stays a drop-in fallback (same
+   content repo, swap only the deploy step). Capacity is a non-issue: static-asset
+   requests are free and unlimited (they don't invoke a Worker or draw down the
+   plan's metered budget), the Paid plan allows **500 Workers/account** vs
+   California's **482 incorporated cities** (one Worker per city, 18 to spare),
+   and **100,000 static files per Worker version** dwarfs a full Clayton site with
+   complete history (~1,300–1,500 files, ≈1.5% of one Worker). Build in CI (not on
+   Cloudflare) to avoid build-minute caps.
 3. **Search: over AI summaries / LLM-generated keywords, not full transcripts.**
    The wiki has no full-text transcript search today, so we don't need to index
    full transcripts (which would bloat the client search index). Index the
@@ -72,19 +84,44 @@ swappable target — the source of truth stays on disk/in the pipeline.
    trivially ingestible by RAG, so docs and retrieval share one content source.
 4. **No in-browser editing at this stage.** Git-based edits by maintainers suffice;
    revisit a git-backed CMS overlay (e.g. Decap) only if a city needs it.
-5. **MkDocs is the Phase 4 wiki backend.** Standardize on it; keep MediaWiki as a
-   still-pluggable target during transition.
+5. **A static SSG is the Phase 4 wiki backend — tool: Zensical** (the 2026-10
+   decision named MkDocs; see the *Update (2026-12-10)* section). Standardize on
+   it; keep MediaWiki as a still-pluggable target during transition.
+
+## Update (2026-12-10): tool refined MkDocs → Zensical
+
+The 2026-10 decision named **MkDocs + `mkdocs-material`**. The tool was since
+refined to **Zensical**, and TRA-161 renamed accordingly (2026-10-22). The
+architecture and every rationale above are unchanged — Zensical is the same
+stack's successor, not a different approach.
+
+- **What Zensical is:** a modern static site generator from the **Material for
+  MkDocs team** (announced 2025-11-05). It consolidates MkDocs + Material for
+  MkDocs into one coherent stack (generation + theming + customization), is
+  written in **Rust + Python**, and ships as a **Python package** — so the
+  "Python-native, low integration friction" point above still holds.
+- **Low migration risk:** Zensical builds supported Material for MkDocs projects
+  from their existing content + `mkdocs.yml`, so the Material-based plan (theme,
+  hierarchical nav, client-side search) carries over rather than being rewritten.
+  A prototype can even start on `mkdocs-material` and move to Zensical later.
+- **Caveat to validate in the prototype:** Zensical is young (public since late
+  2025), so confirm the specific pieces this plan leans on are supported at
+  prototype time — client-side search over summaries/keywords, RSS output, and the
+  Cloudflare Pages build — and fall back to `mkdocs-material` for any gap (same
+  content, same architecture).
 
 ## Integration sketch
 
-- New **`MkDocsPublisher`** (a `docs` destination in `src/publishers/`): render
-  per-meeting and per-year Markdown from the same meeting data `update_wiki.py`
-  uses, write into the per-city content tree, and push to that city's content repo
-  (Cloudflare builds/deploys on commit).
+- New static-site publisher (a `docs` destination in `src/publishers/`; TRA-161
+  sketches it as `MkDocsPublisher` — name it `ZensicalPublisher` when built):
+  render per-meeting and per-year Markdown from the same meeting data
+  `update_wiki.py` uses, write into the per-city content tree, and push to that
+  city's content repo (Cloudflare builds/deploys on commit).
 - **`reconcile`**: the wiki destination becomes "is the site a current render of
   the data" — mostly "rebuild" rather than stale-link auditing.
-- **Per-city config**: a templated `mkdocs.yml` + `mkdocs-material` theme per city,
-  provisioned alongside the content repo.
+- **Per-city config**: a templated `mkdocs.yml` + Material theme per city,
+  provisioned alongside the content repo (Zensical builds Material projects from
+  the same `mkdocs.yml`).
 
 ## Open items to validate in a prototype
 
