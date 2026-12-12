@@ -254,6 +254,61 @@ class TestProcessForDateFailsLoudly(unittest.TestCase):
             discord.assert_not_called()  # never falsely reports "completed"
 
 
+class TestProcessForDatePersistsLinkImmediately(unittest.TestCase):
+    """A successful upload must persist video_link in the SAME run (TRA-206).
+
+    video_link was previously written only by the start-of-stage resync
+    (get_recent_video_titles), which lists videos already on the channel when the
+    stage began — so a freshly-uploaded video's link didn't land until the next
+    cycle. A meeting whose enrich/wiki/PDF finished in the same cycle as its upload
+    then published with no video links. process_for_date now writes the link right
+    after the upload, keyed by title like the resync (so the two never diverge)."""
+
+    def test_writes_title_keyed_video_link_right_after_upload(self):
+        uploader = make_uploader(VideoUploader)  # City Council
+        uploader.service = MagicMock()  # truthy: skip re-auth
+        uploader.playlists_by_year = {"2026": "cc26"}
+        uploader._playlists_fetched = True  # skip get_playlists()
+        # Datetime key -> single-video "000" segment, part 1.
+        date = "/vol/Clayton CA City Council Meeting 2026-05-08 07_00 PM - 000.mp4"
+
+        with (
+            patch("src.processors.upload_video.get_file_size_in_mb", return_value=999),
+            patch("src.processors.upload_video.send_to_discord_bots"),
+            patch("src.processors.upload_video.r") as r_mock,
+            patch.object(uploader, "get_publish_datetime", return_value=""),
+            patch.object(uploader, "initialize_upload", return_value="VID123"),
+            patch.object(uploader, "add_video_to_playlist"),
+            patch.object(uploader, "_record_video_duration"),
+            patch.object(uploader, "log_complete_for_date"),
+        ):
+            uploader.process_for_date(date)
+
+        # The single-segment "000" title resolves to meeting_key + part 1.
+        r_mock.set.assert_any_call(
+            "video_link.cc_mtg.2026-05-08 07_00 PM.1",
+            "https://www.youtube.com/watch?v=VID123",
+        )
+
+    def test_no_link_written_when_upload_returns_no_id(self):
+        uploader = make_uploader(VideoUploader)
+        uploader.service = MagicMock()
+        uploader.playlists_by_year = {"2026": "cc26"}
+        uploader._playlists_fetched = True
+        date = "/vol/Clayton CA City Council Meeting 2026-05-08 07_00 PM - 000.mp4"
+
+        with (
+            patch("src.processors.upload_video.get_file_size_in_mb", return_value=999),
+            patch("src.processors.upload_video.send_to_discord_bots"),
+            patch("src.processors.upload_video.r") as r_mock,
+            patch.object(uploader, "get_publish_datetime", return_value=""),
+            patch.object(uploader, "initialize_upload", return_value=""),
+        ):
+            with self.assertRaises(Exception):
+                uploader.process_for_date(date)
+        r_mock.set.assert_not_called()
+
+
 class TestPlaylistBucketing(unittest.TestCase):
     """Videos must only resolve to THIS meeting type's playlist (TRA-155): the old
     get_playlists mapped every year-titled playlist to this type's key, so a

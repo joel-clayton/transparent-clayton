@@ -26,8 +26,15 @@ PUBLISHING = {
 }
 
 
-def _stage_names(disabled):
-    with mock.patch.object(settings, "DISABLED_PUBLISHERS", set(disabled)):
+def _stage_names(disabled, summary_pdf_enabled=False):
+    # Pin SUMMARY_PDF_ENABLED so these workflow-shape assertions don't depend on the
+    # ambient deployment config (a local .env enabling the opt-in PDF stage would
+    # otherwise append it and break the default-shape test). Default off = the
+    # opt-in stage's own default.
+    with (
+        mock.patch.object(settings, "DISABLED_PUBLISHERS", set(disabled)),
+        mock.patch.object(settings, "SUMMARY_PDF_ENABLED", summary_pdf_enabled),
+    ):
         return [sig.name for sig in tasks.build_workflow().tasks]
 
 
@@ -115,6 +122,19 @@ class TestBuildWorkflow(unittest.TestCase):
                 "src.tasks.summarize_cc_meeting",
                 "src.tasks.enrich_cc_meeting",
                 "src.tasks.update_cc_mtg_wiki",
+                "src.tasks.notify_success",
+            ],
+        )
+
+    def test_enabling_summary_pdf_appends_the_stage_after_the_wiki(self):
+        # The opt-in PDF publisher renders after the wiki page is live (its "read
+        # online" link/QR resolves), before notify_success.
+        names = _stage_names(disabled=set(), summary_pdf_enabled=True)
+        self.assertEqual(
+            names[-3:],
+            [
+                "src.tasks.update_cc_mtg_wiki",
+                "src.tasks.publish_cc_meeting_summary_pdf",
                 "src.tasks.notify_success",
             ],
         )

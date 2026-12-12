@@ -539,6 +539,14 @@ class VideoUploader(Processor):
             # steps, so a failure there doesn't make a caller (the TRA-203 migration)
             # treat an already-live upload as failed and roll the wrong things back.
             self.last_uploaded_video_id = video_id
+            # Persist this video's link right now, keyed by title exactly as the
+            # start-of-stage resync (get_recent_video_titles) does. That resync only
+            # lists videos already on the channel when the stage *began*, so without
+            # this write a just-uploaded video's link would not land until the next
+            # cycle — and a meeting that finishes enrich/wiki/PDF in this same cycle
+            # would publish with no video links (TRA-206). The resync still runs next
+            # cycle as the self-healing reconciler for channel drift.
+            self.update_video_links_in_redis({str(options["title"]): video_id})
             self.add_video_to_playlist(playlist_id, video_id)
             self._record_video_duration(str(options["title"]), date)
         except HttpError as e:
