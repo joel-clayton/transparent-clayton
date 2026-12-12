@@ -131,3 +131,13 @@ YEAR_PATTERN = r"\b\d{4}\b"
 DATETIME_FORMAT = "%Y-%m-%d %I_%M %p"
 DATE_FORMAT = "%Y-%m-%d"
 DATETIME_TITLE_PATTERN = "%Y-%m-%d %I:%M %p"
+
+# Human-readable ("natural"/"formal") date forms, e.g. "January 5, 2026 7:00 PM",
+# as they appear in scraped wiki/agenda text. Co-located with the ISO patterns
+# above so every date pattern lives in one base module (importers depend downward
+# on src.constants, never up into a leaf package).
+FORMAL_DATE_PATTERN = r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}"
+FORMAL_DATETIME_PATTERN = r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4} \d{1,2}:\d{2} (?:AM|PM)"
+TIME_PATTERN = r"\d{1,2}[:_]\d{2} (?:AM|PM)"
+NATURAL_DATE_FORMAT = "%B %d, %Y"
+NATURAL_DATETIME_FORMAT = "%B %d, %Y %I:%M %p"
