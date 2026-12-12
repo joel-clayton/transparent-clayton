@@ -245,19 +245,16 @@ def insert_sections_in_date_order(
 
 
 class WikiUpdater(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.job_type = JobType.UPDATE_WIKI
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(WIKI_UPDATED_KEY)
+    job_type = JobType.UPDATE_WIKI
+    ledger_key = WIKI_UPDATED_KEY
+
+    def __init__(self, source_type: SourceType) -> None:
+        super().__init__(source_type)
         self.video_backup_links: dict[str, str] = {}
         self.transcript_links: dict[str, str] = {}
         self.input_keys: list[str] = []
         self.output_keys: list[str] = []
         self._no_audio_cache: set[str] | None = None
-        super().__init__()
         self.site = self.authenticate()
 
     def authenticate(self) -> "pywikibot.site.APISite":

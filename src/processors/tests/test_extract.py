@@ -3,12 +3,13 @@ from unittest.mock import patch
 
 from src.processors.extract import Extractor
 from src.processors.tests._helpers import TempDirTestCase
+from src.types import SourceType
 
 
 class TestExtractorGatherDates(TempDirTestCase):
     def setUp(self):
         super().setUp()
-        self.extractor = Extractor()
+        self.extractor = Extractor(SourceType.CITY_COUNCIL_MEETING)
         self.input_tmp = self.tmpdir
         self.output_tmp = self.make_tmpdir()
 

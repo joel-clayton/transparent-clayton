@@ -68,7 +68,7 @@ from src.settings import (
     TRANSCRIBED_DIR,
 )
 from src.storage_layout import iter_stage_files
-from src.types import MEETING_TYPE_BY_SOURCE, JobType, SourceType
+from src.types import JobType
 from src.util import get_datetime_string_from_string
 
 SECTIONS_SUFFIX = ".sections.json"
@@ -106,15 +106,9 @@ def scan_summaries(meeting_type) -> tuple[set[str], set[str]]:  # type: ignore[n
 
 
 class RagIndexer(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.input_job_type = JobType.TRANSCRIBE_AUDIO
-        self.job_type = JobType.SUMMARIZE
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(SUMMARIZED_KEY)
-        super().__init__()
+    input_job_type = JobType.TRANSCRIBE_AUDIO
+    job_type = JobType.SUMMARIZE
+    ledger_key = SUMMARIZED_KEY
 
     # --- date discovery ------------------------------------------------------
     def gather_input_dates(self) -> List:

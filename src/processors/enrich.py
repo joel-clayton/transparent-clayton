@@ -68,26 +68,23 @@ from src.processors.process import Processor
 from src.processors.rag_index import SECTIONS_SUFFIX, scan_summaries
 from src.settings import SUMMARIES_DIR, TRANSCRIBED_DIR
 from src.storage_layout import resolve_existing_file
-from src.types import MEETING_TYPE_BY_SOURCE, JobType, SourceType
+from src.types import JobType, SourceType
 
 # Pull the Google Doc id out of a transcript webViewLink.
 _DOC_ID_RE = re.compile(r"/document/d/([^/]+)")
 
 
 class Enricher(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.job_type = JobType.ENRICH
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(ENRICHED_KEY)
+    job_type = JobType.ENRICH
+    ledger_key = ENRICHED_KEY
+
+    def __init__(self, source_type: SourceType) -> None:
+        super().__init__(source_type)
         # Lazily built Docs API client, cached for the run (None if the documents
         # scope hasn't been consented yet); ``_docs_tried`` makes auth at most one
         # attempt per run so a missing scope doesn't re-hammer the flow per meeting.
         self._docs: Any = None
         self._docs_tried = False
-        super().__init__()
 
     def gather_input_dates(self) -> List:
         """Meetings with a publishable summary on disk — section-engine

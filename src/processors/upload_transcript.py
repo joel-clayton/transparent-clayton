@@ -30,7 +30,7 @@ from src.settings import (
     TRANSCRIPT_SHARE_LIST,
 )
 from src.storage_layout import resolve_existing_file
-from src.types import JobType, SourceType, MEETING_TYPE_BY_SOURCE
+from src.types import JobType, SourceType
 from src.util import get_year_string_from_string, send_to_discord_bots
 
 # If modifying these scopes, delete the cached token (DRIVE_TOKEN_FILE) to force
@@ -52,20 +52,17 @@ SHARE_LIST = TRANSCRIPT_SHARE_LIST
 
 
 class TranscriptUploader(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.job_type = JobType.UPLOAD_TRANSCRIPT
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(TRANSCRIPT_UPLOADED_KEY)
+    job_type = JobType.UPLOAD_TRANSCRIPT
+    ledger_key = TRANSCRIPT_UPLOADED_KEY
+
+    def __init__(self, source_type: SourceType) -> None:
+        super().__init__(source_type)
         self.service = self.authenticate()
         # This type's Drive folder (e.g. "Planning Commission Meetings") under
         # the shared Source Material parent; year folders are made inside it.
         self.type_parent_id = find_or_create_type_folder(
             self.service, self.meeting_type
         )
-        super().__init__()
 
     def share_file(self, file_id: str, email: str) -> dict:
         # Define the permission properties

@@ -8,18 +8,21 @@ Google Drive archiver then uploads from these copies.
 
 import logging
 
-from src.meeting_types import CITY_COUNCIL, MeetingType
 from src.processors.batch import run_batch
 from src.processors.helpers.document_store import (
     docs_to_archive,
     ensure_document_on_disk,
     meetings_with_documents,
 )
+from src.types import MEETING_TYPE_BY_SOURCE, SourceType
 
 
 class DocumentDownloader:
-    def __init__(self, meeting_type: MeetingType = CITY_COUNCIL) -> None:
-        self.meeting_type = meeting_type
+    # Not a Processor subclass (it loops over documents, not meeting dates), but it
+    # shares the one dispatch contract: constructed from a SourceType, run via
+    # process(). It derives its MeetingType the same way the base Processor does.
+    def __init__(self, source_type: SourceType) -> None:
+        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
         self.logger = logging.getLogger(f"{__name__}::DocumentDownloader")
 
     def process(self) -> None:

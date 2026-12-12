@@ -29,10 +29,14 @@ class TestIsDestinationEnabled(unittest.TestCase):
 
 
 class TestRunPublisherDispatch(unittest.TestCase):
+    # Each publisher declares the processor it wraps as ``processor_class``; the
+    # base ``run`` fans it out via ``run_across_types``. Patch that attribute (not
+    # the registry module global, which the class body already dereferenced) to
+    # intercept construction.
     def test_runs_processor_per_meeting_type_when_enabled(self):
         with (
             patch.object(settings, "DISABLED_PUBLISHERS", set()),
-            patch("src.publishers.registry.VideoUploader") as uploader,
+            patch.object(PUBLISHERS["upload_video"], "processor_class") as uploader,
         ):
             run_publisher("upload_video")
         self.assertEqual(uploader.call_count, TYPE_COUNT)
@@ -41,7 +45,7 @@ class TestRunPublisherDispatch(unittest.TestCase):
     def test_skips_processor_when_destination_disabled(self):
         with (
             patch.object(settings, "DISABLED_PUBLISHERS", {"youtube"}),
-            patch("src.publishers.registry.VideoUploader") as uploader,
+            patch.object(PUBLISHERS["upload_video"], "processor_class") as uploader,
         ):
             run_publisher("upload_video")
         uploader.assert_not_called()
@@ -49,8 +53,10 @@ class TestRunPublisherDispatch(unittest.TestCase):
     def test_disabling_google_docs_skips_both_transcript_and_documents(self):
         with (
             patch.object(settings, "DISABLED_PUBLISHERS", {"google_docs"}),
-            patch("src.publishers.registry.TranscriptUploader") as transcript,
-            patch("src.publishers.registry.DocumentUploader") as archiver,
+            patch.object(
+                PUBLISHERS["upload_transcript"], "processor_class"
+            ) as transcript,
+            patch.object(PUBLISHERS["upload_docs"], "processor_class") as archiver,
         ):
             run_publisher("upload_transcript")
             run_publisher("upload_docs")
@@ -60,7 +66,7 @@ class TestRunPublisherDispatch(unittest.TestCase):
     def test_document_archiver_runs_once_per_meeting_type(self):
         with (
             patch.object(settings, "DISABLED_PUBLISHERS", set()),
-            patch("src.publishers.registry.DocumentUploader") as archiver,
+            patch.object(PUBLISHERS["upload_docs"], "processor_class") as archiver,
         ):
             run_publisher("upload_docs")
         self.assertEqual(archiver.call_count, TYPE_COUNT)

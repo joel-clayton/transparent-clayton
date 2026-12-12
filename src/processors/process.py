@@ -6,6 +6,7 @@ from typing import List
 
 from celery_app import r
 from src.constants import DATETIME_PATTERN, DATETIME_FORMAT, DATE_PATTERN, DATE_FORMAT
+from src.meeting_types import MeetingType
 from src.processors.constants import EARLIEST
 from src.types import (
     JobType,
@@ -26,8 +27,14 @@ from src.util import get_datetime_string_from_string, get_date_string_from_strin
 
 
 class Processor:
+    #: The stage this processor performs; set as a class attribute by each
+    #: subclass. Names the Redis ledger segment and this processor's logger.
     job_type: JobType
+    #: The ledger constant (e.g. ``COMPRESSED_KEY``) this stage marks completion
+    #: in; ``__init__`` scopes it to the meeting type to build ``redis_key``.
+    ledger_key: str
     source_type: SourceType
+    meeting_type: MeetingType
     redis_key: str
     # Earliest meeting date this run will process; process() overwrites it per run.
     # Subclasses whose process_for_date floors (e.g. the transcript uploader) read
@@ -38,7 +45,14 @@ class Processor:
     # worklist (SCRAPED_KEY) is already bounded and is not date-floored.
     applies_floor: bool = True
 
-    def __init__(self) -> None:
+    def __init__(self, source_type: SourceType) -> None:
+        # One constructor contract for every stage: take the SourceType, derive the
+        # MeetingType and the per-type ledger key. Subclasses declare job_type and
+        # ledger_key as class attributes and only override __init__ to set up extra
+        # per-run state (e.g. an authenticated service client).
+        self.source_type = source_type
+        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
+        self.redis_key = self.meeting_type.redis_key(self.ledger_key)
         self.logger = logging.getLogger(f"{__name__}::{self.job_type.name}")
 
     def construct_filename_for_date(

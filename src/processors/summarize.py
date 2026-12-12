@@ -23,7 +23,7 @@ from src.processors.helpers.ollama_client import generate
 from src.processors.helpers.pdf_text import pdf_to_text
 from src.processors.process import Processor
 from src.settings import SUMMARIES_DIR, SUMMARIZER_MODEL, TRANSCRIBED_DIR
-from src.types import MEETING_TYPE_BY_SOURCE, JobType, SourceType
+from src.types import JobType
 
 logger = logging.getLogger(__name__)
 
@@ -43,15 +43,9 @@ def _build_prompt(agenda: str, packet: str, transcript: str) -> str:
 
 
 class Summarizer(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.input_job_type = JobType.TRANSCRIBE_AUDIO
-        self.job_type = JobType.SUMMARIZE
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(SUMMARIZED_KEY)
-        super().__init__()
+    input_job_type = JobType.TRANSCRIBE_AUDIO
+    job_type = JobType.SUMMARIZE
+    ledger_key = SUMMARIZED_KEY
 
     def gather_input_dates(self) -> List:
         # A summary needs a transcript; the agenda/packet are optional enrichment.

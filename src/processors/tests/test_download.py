@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from src.processors.download import Downloader
+from src.types import SourceType
 
 
 PLAYER_HTML_WITH_M3U8 = """
@@ -18,7 +19,7 @@ PLAYER_HTML_WITH_M3U8 = """
 
 class TestDownloaderGatherInputDates(unittest.TestCase):
     def test_returns_parsed_list_when_redis_has_value(self):
-        downloader = Downloader()
+        downloader = Downloader(SourceType.CITY_COUNCIL_MEETING)
         with patch("src.processors.download.r") as mock_r:
             mock_r.get.return_value = json.dumps(["2026-05-08", "2026-06-01"]).encode()
             self.assertEqual(
@@ -26,13 +27,13 @@ class TestDownloaderGatherInputDates(unittest.TestCase):
             )
 
     def test_returns_empty_list_when_redis_empty(self):
-        downloader = Downloader()
+        downloader = Downloader(SourceType.CITY_COUNCIL_MEETING)
         with patch("src.processors.download.r") as mock_r:
             mock_r.get.return_value = None
             self.assertEqual(downloader.gather_input_dates(), [])
 
     def test_passes_through_datetime_strings_from_redis(self):
-        downloader = Downloader()
+        downloader = Downloader(SourceType.CITY_COUNCIL_MEETING)
         with patch("src.processors.download.r") as mock_r:
             mock_r.get.return_value = json.dumps(
                 ["2026-05-08", "2026-06-01 07_00 PM"]
@@ -45,7 +46,7 @@ class TestDownloaderGatherInputDates(unittest.TestCase):
 
 class TestDownloaderGetM3uUrl(unittest.TestCase):
     def test_extracts_chunklist_url_from_player_response(self):
-        downloader = Downloader()
+        downloader = Downloader(SourceType.CITY_COUNCIL_MEETING)
         mock_response = MagicMock()
         mock_response.text = PLAYER_HTML_WITH_M3U8
         mock_response.raise_for_status = MagicMock()
@@ -56,7 +57,7 @@ class TestDownloaderGetM3uUrl(unittest.TestCase):
         )
 
     def test_returns_empty_string_when_no_match(self):
-        downloader = Downloader()
+        downloader = Downloader(SourceType.CITY_COUNCIL_MEETING)
         mock_response = MagicMock()
         mock_response.text = "<html><body>nothing here</body></html>"
         mock_response.raise_for_status = MagicMock()
@@ -68,7 +69,7 @@ class TestDownloaderProcessContinuesOnError(unittest.TestCase):
     DATES = ["2026-05-08", "2026-05-15", "2026-05-22"]
 
     def _run(self, failing):
-        downloader = Downloader()
+        downloader = Downloader(SourceType.CITY_COUNCIL_MEETING)
         attempted = []
 
         def download_one(date, outfile):

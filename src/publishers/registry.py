@@ -1,8 +1,9 @@
 """Concrete publishers and the registry the workflow dispatches through.
 
-Each publisher wraps an existing processor exactly as the old task bodies did, so
-this is a pure refactor — the same processors run, in the same order, across the
-same meeting types.
+Each publisher names the processor it wraps; the base ``Publisher.run`` fans that
+processor out across every meeting type via ``run_across_types`` — the same loop
+the non-publishing stages use. So the publisher layer no longer copies the task
+layer: the same processors run, in the same order, across the same meeting types.
 """
 
 import logging
@@ -14,7 +15,6 @@ from src.processors.upload_docs import DocumentUploader
 from src.processors.upload_transcript import TranscriptUploader
 from src.processors.upload_video import VideoUploader
 from src.publishers.base import Publisher
-from src.types import MEETING_TYPE_BY_SOURCE
 
 logger = logging.getLogger(__name__)
 
@@ -22,52 +22,37 @@ logger = logging.getLogger(__name__)
 class VideoUploadPublisher(Publisher):
     name = "upload_video"
     destination = "youtube"
-
-    def run(self) -> None:
-        for source_type in MEETING_TYPE_BY_SOURCE:
-            VideoUploader(source_type).process()
+    processor_class = VideoUploader
 
 
 class TranscriptUploadPublisher(Publisher):
     name = "upload_transcript"
     destination = "google_docs"
-
-    def run(self) -> None:
-        for source_type in MEETING_TYPE_BY_SOURCE:
-            TranscriptUploader(source_type).process()
+    processor_class = TranscriptUploader
 
 
 class DocumentUploadPublisher(Publisher):
     name = "upload_docs"
     destination = "google_docs"
-
-    def run(self) -> None:
-        for meeting_type in MEETING_TYPE_BY_SOURCE.values():
-            DocumentUploader(meeting_type).process()
+    processor_class = DocumentUploader
 
 
 class WikiPublisher(Publisher):
     name = "update_wiki"
     destination = "wiki"
-
-    def run(self) -> None:
-        for source_type in MEETING_TYPE_BY_SOURCE:
-            WikiUpdater(source_type).process()
+    processor_class = WikiUpdater
 
 
 class SummaryPdfPublisher(Publisher):
     name = "publish_pdf"
     destination = "summary_pdf"
+    processor_class = SummaryPdfSharer
 
     def is_enabled(self) -> bool:
         # Opt-in: this outward-facing stage (Drive + Discord) stays off until
         # SUMMARY_PDF_ENABLED is set, and then still honours DISABLED_PUBLISHERS
         # (including the "all" disk-only token) like every other destination.
         return settings.SUMMARY_PDF_ENABLED and super().is_enabled()
-
-    def run(self) -> None:
-        for source_type in MEETING_TYPE_BY_SOURCE:
-            SummaryPdfSharer(source_type).process()
 
 
 # Registry keyed by stage name; the workflow dispatches through run_publisher.
