@@ -230,15 +230,18 @@ def cc_meeting_workflow() -> None:
 @app.task
 def log_error(request: object, exc: BaseException, traceback: object) -> None:
     print(f"request: {request}, exc: {exc}, traceback: {traceback}")
-    for message in (
-        f"REQUEST: {request}",
-        f"EXCEPTION: {exc}",
-        f"TRACEBACK: {traceback}",
-    ):
-        if EXITED_EARLY not in exc.args:
-            send_to_discord_bots(message)
-            return
-    logger.info("No new meetings to process, exiting")
+    if EXITED_EARLY in exc.args:
+        # Normal empty run ("no new meetings"): the scrape stage raised
+        # Ignore(EXITED_EARLY) on purpose. Stay quiet — nothing to alert.
+        logger.info("No new meetings to process, exiting")
+        return
+    # A genuine chain failure: send the full diagnostics, not just the request.
+    # One message keeps the three lines together (send_to_discord_bots truncates
+    # to Discord's 2000-char limit); the exception and traceback are the parts a
+    # human actually needs to debug the break.
+    send_to_discord_bots(
+        f"REQUEST: {request}\nEXCEPTION: {exc}\nTRACEBACK: {traceback}"
+    )
 
 
 # The pipeline stages in order. A publishing stage carries the name of the
