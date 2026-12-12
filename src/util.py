@@ -3,11 +3,10 @@ import logging
 import os
 import re
 from datetime import datetime
-from typing import Any, List
+from typing import Any
 
 from celery_app import r
 from src.constants import (
-    SCRAPED_CC_MTG_KEY,
     DATE_PATTERN,
     YEAR_PATTERN,
     DATETIME_PATTERN,
@@ -35,13 +34,6 @@ def get_detail_from_redis(key: str) -> Any:
     if serialized:
         return json.loads(serialized)
     return None
-
-
-def get_dates_to_process() -> List[str]:
-    dates_to_upload = r.get(SCRAPED_CC_MTG_KEY)
-    if dates_to_upload:
-        return json.loads(dates_to_upload)
-    return [""]
 
 
 def get_date_string_from_string(text: str) -> str:
