@@ -1,13 +1,12 @@
 import atexit
-from datetime import datetime
 import json
 import os
-import re
 import shutil
 import sys
 import tempfile
 from collections import Counter
-from typing import Any, List, Mapping
+from datetime import datetime
+from typing import List
 
 from celery_app import r
 import pywikibot
@@ -22,24 +21,24 @@ from src.constants import (
     NO_ASSETS_KEY,
     NO_AUDIO_KEY,
     DATETIME_FORMAT,
-    DATE_FORMAT,
 )
-from src.processors.constants import (
-    WIKI_MTG_TABLE_DATA,
-    WIKI_AI_SECTION,
-    WIKI_MTG_SECTION_TITLE,
-    WIKI_MTG_TABLE_OPEN,
-    WIKI_MTG_TABLE_CLOSE,
-    WIKI_MTG_CANCELLED,
-    WIKI_NO_AUDIO_INTRO,
-    WIKI_NO_AUDIO_NOTE,
-    WIKI_NO_AUDIO_SECTION_TITLE,
-    WIKI_NO_MATERIALS_PAGE,
-    WIKI_NO_MATERIALS_INTRO,
-    WIKI_NO_MATERIALS_EMPTY,
-    WIKI_AI_SECTION_TITLE,
-)
+from src.processors.constants import WIKI_NO_MATERIALS_PAGE
 from src.processors.process import Processor
+from src.processors.rendering.page_model import (
+    MeetingContent,
+    TransparencyContent,
+    build_asset_links,
+    humanize_meeting_key,
+)
+from src.processors.rendering.wikitext import (
+    insert_sections_in_date_order,
+    markdown_to_mediawiki,
+    remove_section_by_date,
+    render_meeting_section,
+    render_meeting_table_row,
+    render_no_materials_page,
+    render_transparency_page,
+)
 from src.scrapers.models import PipelineClass
 from src.settings import SUMMARIES_DIR, TRANSCRIBED_DIR
 from src.storage_layout import resolve_existing_file
@@ -48,200 +47,25 @@ from src.util import (
     get_year_string_from_string,
     get_date_or_datetime_string_from_string,
     get_date_string_from_string,
-    get_datetime_string_from_string,
     send_to_discord_bots,
 )
 
+# Backwards-compatible aliases: the rendering helpers moved to
+# ``src.processors.rendering`` in TRA-161 M1 but are still imported from this module
+# by tests and by summary_pdf_resolve. ``insert_sections_in_date_order`` and
+# ``remove_section_by_date`` are used directly below; the rest are pure re-exports.
+_humanize_meeting_key = humanize_meeting_key
+_markdown_to_mediawiki = markdown_to_mediawiki
 
-_MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*$")
-_MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
-# Inline Markdown link ``[label](url)`` -> MediaWiki external link ``[url label]``.
-# The enrich stage emits per-section "watch from here" deep links this way; without
-# conversion they would render as literal ``[label](url)`` text on the wiki. The URL
-# must carry an http(s) scheme, so a non-link ``[text](parenthetical)`` in summary
-# prose (e.g. an aside like ``[A](Resolution 24-15)``) is left untouched rather than
-# rewritten into a broken external link.
-_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)]+)\)")
-
-
-def _markdown_to_mediawiki(text: str) -> str:
-    """Convert the small Markdown subset the section summaries emit — ATX headings
-    (``## Item N: ...``), ``**bold**`` and inline ``[label](url)`` links — to
-    MediaWiki markup (``=== ... ===``, ``'''bold'''`` and ``[url label]``). Without
-    this the wiki shows the literal ``##``/``**``/``[...](...)`` (and ``#`` at line
-    start is a MediaWiki ordered-list marker, so it mis-renders). The AI summary sits
-    under a level-3 (``===``) section header, so a Markdown ``##`` item heading maps
-    to level 4 (``====``) to nest beneath it rather than render as a sibling.
-    Non-heading lines pass through with inline links and bold converted."""
-    out: list[str] = []
-    for line in text.splitlines():
-        m = _MD_HEADING_RE.match(line)
-        if m:
-            eq = "=" * min(len(m.group(1)) + 2, 6)
-            out.append(f"{eq} {m.group(2).strip()} {eq}")
-        else:
-            line = _MD_LINK_RE.sub(r"[\2 \1]", line)
-            out.append(_MD_BOLD_RE.sub(r"'''\1'''", line))
-    return "\n".join(out)
-
-
-def _humanize_meeting_key(key: str) -> str:
-    """Render a meeting key ('2026-06-03 07_00 PM' or '2026-06-03') for display."""
-    for fmt, out in (
-        (DATETIME_FORMAT, NATURAL_DATETIME_FORMAT),
-        (DATE_FORMAT, NATURAL_DATE_FORMAT),
-    ):
-        try:
-            return datetime.strptime(key, fmt).strftime(out)
-        except ValueError:
-            continue
-    return key
-
-
-def render_meeting_table_row(
-    meeting_details: Mapping[str, Any],
-    video_backups: list[str],
-    doc_links: Mapping[str, str] | None = None,
-) -> str:
-    """Build the ` || `-joined wikitable cells from whichever assets exist.
-
-    Only present assets get a cell, so a docs-only meeting renders cleanly with
-    no empty `[None Video]`/`[None Transcript]` cells. When a durable archived
-    link exists for a document (``doc_links`` keyed by label), it is used in
-    place of the expiring CivicClerk source URL.
-    """
-    links = dict(doc_links or {})
-    cells: list[str] = []
-    agenda = meeting_details.get("agenda")
-    agenda_packet = meeting_details.get("agenda_packet")
-    durable_packet = links.get("Agenda Packet")
-    if agenda:
-        # Agenda and Agenda Packet are the same file in CivicClerk; prefer the
-        # durable copy for the Agenda cell too when they match.
-        agenda_link = durable_packet if agenda == agenda_packet else None
-        cells.append(f"[{agenda_link or agenda} Agenda]")
-    video = meeting_details.get("video")
-    if video:
-        cells.append(f"[{video} Video]")
-    if agenda_packet:
-        cells.append(f"[{durable_packet or agenda_packet} Agenda Packet]")
-    for name, url in (
-        meeting_details.get("minutes_and_supplemental_materials") or {}
-    ).items():
-        durable = links.get(name) or url
-        if durable:
-            cells.append(f"[{durable} {name}]")
-    transcript = meeting_details.get("transcript_link")
-    if transcript:
-        cells.append(f"[{transcript} Transcript]")
-    for i, link in enumerate(video_backups, start=1):
-        cell = f"[{link} Video Backup]"
-        if i > 1:
-            cell = cell.replace("Backup", f"Backup part {i}")
-        cells.append(cell)
-    return " || ".join(cells)
-
-
-def _no_materials_rows(entries: list[tuple[str, str]]) -> str:
-    return "\n".join(
-        f"* {_humanize_meeting_key(key)} — {display}"
-        for display, key in sorted(entries, key=lambda entry: entry[1], reverse=True)
-    )
-
-
-def remove_section_by_date(text: str, meeting_key: str) -> tuple[str, bool]:
-    """Remove the level-2 date section (and its subsections) for ``meeting_key``
-    from wiki page ``text``. Returns ``(new_text, removed?)``.
-
-    Matches the section whose heading date equals ``meeting_key`` — as either the
-    date-only or the date+time normalization, since the heading may carry a time
-    only when there were same-day meetings.
-    """
-    forms = {
-        f
-        for f in (
-            get_date_string_from_string(meeting_key),
-            get_datetime_string_from_string(meeting_key),
-        )
-        if f
-    }
-    for match in re.finditer(r"(?m)^==\s*([^=].*?)\s*==\s*$", text):
-        header = match.group(1)
-        if get_date_or_datetime_string_from_string(header) in forms:
-            pattern = re.compile(
-                r"^==\s*" + re.escape(header) + r"\s*==.*?(?=^==[^=]|\Z)",
-                re.S | re.M,
-            )
-            new_text, count = pattern.subn("", text, count=1)
-            if count:
-                return new_text, True
-    return text, False
-
-
-def render_no_materials_page(
-    entries: list[tuple[str, str]],
-    no_audio_entries: list[tuple[str, str]] | None = None,
-) -> str:
-    """Build the transparency page body from (meeting-type display, key) entries.
-
-    One combined page across all meeting types; each row is labelled with its
-    type so a City Council and a Planning Commission meeting on the same date are
-    distinguishable. ``entries`` are meetings with no published materials at all;
-    ``no_audio_entries`` are meetings published with video but no usable audio,
-    rendered in their own section.
-    """
-    no_audio_entries = no_audio_entries or []
-    if not entries and not no_audio_entries:
-        return WIKI_NO_MATERIALS_EMPTY
-    blocks: list[str] = []
-    if entries:
-        blocks.append(f"{WIKI_NO_MATERIALS_INTRO}\n\n{_no_materials_rows(entries)}")
-    if no_audio_entries:
-        blocks.append(
-            f"{WIKI_NO_AUDIO_SECTION_TITLE}\n{WIKI_NO_AUDIO_INTRO}\n\n"
-            f"{_no_materials_rows(no_audio_entries)}"
-        )
-    return "\n\n".join(blocks) + "\n"
-
-
-def insert_sections_in_date_order(
-    current_sections: List[Section],
-    new_section_group: List[Section],
-    new_section_key: str,
-) -> List[Section]:
-    """Insert ``new_section_group`` into ``current_sections`` in descending date
-    order (newest first).
-
-    ``new_section_key`` and the existing section titles are compared as the same
-    internal date string (``get_date_or_datetime_string_from_string``), so a
-    re-added older date lands in its chronological slot rather than at the top.
-    """
-    dates = [
-        get_date_or_datetime_string_from_string(s.title)
-        for s in current_sections
-        if get_date_or_datetime_string_from_string(s.title)
-    ]
-    dates.append(new_section_key)
-    dates = sorted(dates, reverse=True)
-
-    # If the new date is the oldest, it goes at the end; otherwise it goes just
-    # before the next-oldest date's section.
-    if dates.index(new_section_key) + 1 == len(dates):
-        return current_sections + new_section_group
-    next_date = dates[dates.index(new_section_key) + 1]
-    first_index = next(
-        (
-            i
-            for i, x in enumerate(current_sections)
-            if get_date_or_datetime_string_from_string(x.title) == next_date
-        ),
-        None,
-    )
-    return (
-        current_sections[:first_index]
-        + new_section_group
-        + current_sections[first_index:]
-    )
+__all__ = [
+    "WikiUpdater",
+    "_humanize_meeting_key",
+    "_markdown_to_mediawiki",
+    "insert_sections_in_date_order",
+    "remove_section_by_date",
+    "render_meeting_table_row",
+    "render_no_materials_page",
+]
 
 
 class WikiUpdater(Processor):
@@ -471,72 +295,66 @@ class WikiUpdater(Processor):
         return dates
 
     def format_wiki_section(self, meeting_details: WikiMeeting) -> List[Section]:
+        """Render one meeting to MediaWiki sections: gather its data into a
+        backend-agnostic :class:`MeetingContent`, then emit via the wikitext emitter."""
+        return render_meeting_section(self._build_meeting_content(meeting_details))
+
+    def _build_meeting_content(self, meeting_details: WikiMeeting) -> MeetingContent:
+        """Assemble the neutral :class:`MeetingContent` from this meeting's gathered
+        data (durable doc links, video backups, no-audio status, on-disk summary).
+
+        Mirrors the original control flow: a cancelled meeting short-circuits before
+        any video-backup / no-audio / summary lookup (there were no proceedings), so
+        those are only read for a real meeting.
+        """
         key = meeting_details.get("key")
         if not key:
             raise Exception(
                 f"key missing from meeting_details object {meeting_details}"
             )
-        title = WIKI_MTG_SECTION_TITLE.format(
-            meeting_key=self.derive_correct_date_header(key)
-        )
-        # For types that hold distinct events (General: Town Halls, etc.), show
-        # the meeting's own name under the date heading, above whatever follows.
         name = meeting_details.get("name") or ""
-        name_prefix = (
-            f"\n'''{name}'''\n"
-            if (self.meeting_type.list_meeting_name and name)
-            else ""
-        )
-        # A cancelled meeting reads "Cancelled" instead of an asset table (there
-        # were no proceedings), and gets no AI-summary section. The city's
-        # cancellation notice is still linked when one was published.
+        show_name = bool(self.meeting_type.list_meeting_name and name)
+        display_header = self.derive_correct_date_header(key)
+        doc_links = self.get_doc_links_for_key(key)
+
         if meeting_details.get("cancelled"):
-            notice_links = render_meeting_table_row(
-                meeting_details,
-                [],  # cancelled meetings have no video backups
-                doc_links=self.get_doc_links_for_key(key),
+            return MeetingContent(
+                key=key,
+                display_header=display_header,
+                meeting_name=name,
+                show_name=show_name,
+                cancelled=True,
+                assets=build_asset_links(meeting_details, [], doc_links),
             )
-            marker = WIKI_MTG_CANCELLED.strip()
-            body = f"{marker} — {notice_links}" if notice_links else marker
-            return [Section(title=title, content=f"{name_prefix}\n{body}\n")]
-        table_data = render_meeting_table_row(
-            meeting_details,
-            self.get_video_backup_links_for_key(key),
-            doc_links=self.get_doc_links_for_key(key),
-        )
-        content = name_prefix + " ".join(
-            [
-                WIKI_MTG_TABLE_OPEN,
-                WIKI_MTG_TABLE_DATA.format(table_data=table_data),
-                WIKI_MTG_TABLE_CLOSE,
-            ]
-        )
-        # A no-usable-audio meeting keeps its video row but gets a note
-        # explaining the missing transcript (and no AI-summary section follows,
-        # since it has no transcript link).
-        if key in self._no_audio_key_set():
-            content += WIKI_NO_AUDIO_NOTE
-        sections = [Section(title=title, content=content)]
 
-        # Only meetings with a transcript get an AI-summary section.
+        assets = build_asset_links(
+            meeting_details, self.get_video_backup_links_for_key(key), doc_links
+        )
         transcript_link = meeting_details.get("transcript_link")
+        summary_text: str | None = None
+        summary_is_markdown = False
         if transcript_link:
-            sections.append(
-                Section(
-                    title=WIKI_AI_SECTION_TITLE,
-                    content=WIKI_AI_SECTION.format(
-                        ai_summary_text=self._summary_for(key) or "TBD",
-                        transcript_link=transcript_link,
-                    ),
-                )
-            )
-        return sections
+            summary = self._summary_source(key)
+            if summary is not None:
+                summary_text, summary_is_markdown = summary
+        return MeetingContent(
+            key=key,
+            display_header=display_header,
+            meeting_name=name,
+            show_name=show_name,
+            no_audio=key in self._no_audio_key_set(),
+            assets=assets,
+            summary_text=summary_text,
+            summary_is_markdown=summary_is_markdown,
+            transcript_link=transcript_link,
+        )
 
-    def _summary_for(self, key: str) -> str | None:
-        """The meeting's on-disk summary, if any — a new ``.md`` from the section
-        engine or a legacy ``.txt``, whichever is present (new preferred). Markdown
-        is converted to MediaWiki markup so headings/bold render on the wiki instead
-        of appearing literally. Returns None so the caller falls back to ``TBD``."""
+    def _summary_source(self, key: str) -> tuple[str, bool] | None:
+        """The meeting's on-disk summary as ``(raw_text, is_markdown)`` — a new ``.md``
+        from the section engine or a legacy ``.txt``, whichever is present (new
+        preferred). Returns the *raw* text: the wikitext emitter converts Markdown to
+        MediaWiki markup (a ``.txt`` passes through), and the Markdown emitter uses it
+        as-is. Returns None so the caller falls back to ``TBD``."""
         bucket = self.meeting_type.disk_bucket
         for ext in (".md", ".txt"):
             name = self.meeting_type.file_template.format(key, ext)
@@ -545,7 +363,7 @@ class WikiUpdater(Processor):
                 with open(path, encoding="utf-8") as handle:
                     text = handle.read().strip()
                 if text:
-                    return _markdown_to_mediawiki(text) if ext == ".md" else text
+                    return text, ext == ".md"
         return None
 
     def update_page_sections_for_page(
@@ -606,7 +424,9 @@ class WikiUpdater(Processor):
             for member in r.smembers(meeting_type.redis_key(NO_AUDIO_KEY)) or set():
                 key = member.decode("utf-8") if isinstance(member, bytes) else member
                 no_audio_entries.append((meeting_type.display_name, key))
-        body = render_no_materials_page(entries, no_audio_entries)
+        body = render_transparency_page(
+            TransparencyContent(entries=entries, no_audio_entries=no_audio_entries)
+        )
         page = pywikibot.Page(self.site, WIKI_NO_MATERIALS_PAGE)
         if page.text.strip() != body.strip():
             page.text = body
