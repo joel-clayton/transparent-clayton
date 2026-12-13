@@ -1,10 +1,12 @@
 import unittest
+from datetime import datetime
 from unittest import mock
 
 import src.util as util
 from src.util import (
     get_date_or_datetime_string_from_string,
     get_date_string_from_string,
+    get_datetime_from_string,
     get_datetime_string_from_string,
     get_year_string_from_string,
 )
@@ -82,6 +84,46 @@ class TestGetDateOrDatetimeStringFromString(unittest.TestCase):
 
     def test_returns_empty_when_neither_matches(self):
         self.assertEqual(get_date_or_datetime_string_from_string("nothing"), "")
+
+
+class TestGetDatetimeFromString(unittest.TestCase):
+    """The single datetime-object parser the pipeline uses everywhere a meeting key
+    (or an embedded filename) must become a ``datetime`` (TRA-212 folded the former
+    ``Processor.extract_date_or_datetime`` / ``extract_datetime_object`` into this)."""
+
+    def test_parses_datetime_string(self):
+        self.assertEqual(
+            get_datetime_from_string("2026-05-08 07_00 PM"),
+            datetime(2026, 5, 8, 19, 0),
+        )
+
+    def test_extracts_datetime_from_embedded_filename(self):
+        self.assertEqual(
+            get_datetime_from_string(
+                "City Council Meeting 2026-05-08 07_00 PM - foo.mp4"
+            ),
+            datetime(2026, 5, 8, 19, 0),
+        )
+
+    def test_promotes_bare_date_to_midnight(self):
+        result = get_datetime_from_string("2026-05-08")
+        self.assertEqual(result, datetime(2026, 5, 8, 0, 0))
+        self.assertIsInstance(result, datetime)
+
+    def test_parses_natural_datetime(self):
+        self.assertEqual(
+            get_datetime_from_string("May 8, 2026 7:00 PM"),
+            datetime(2026, 5, 8, 19, 0),
+        )
+
+    def test_parses_natural_date(self):
+        self.assertEqual(
+            get_datetime_from_string("May 8, 2026"),
+            datetime(2026, 5, 8, 0, 0),
+        )
+
+    def test_returns_none_when_no_match(self):
+        self.assertIsNone(get_datetime_from_string("nothing useful"))
 
 
 class TestGetYearStringFromString(unittest.TestCase):

@@ -74,7 +74,7 @@ from src.processors.upload_transcript import (
 from src.settings import PDFS_DIR, SUMMARIES_DIR
 from src.storage_layout import resolve_existing_file, write_dir_for_bucket
 from src.types import JobType, SourceType
-from src.util import send_to_discord_bots
+from src.util import get_datetime_from_string, send_to_discord_bots
 
 
 class SummaryPdfSharer(Processor):
@@ -163,7 +163,7 @@ class SummaryPdfSharer(Processor):
     def _upload_and_share(self, date: str, pdf_path: str) -> str | None:
         """Upload (or update in place) the PDF in the meeting's Drive folder, make it
         anyone-with-link readable, and return its ``webViewLink``."""
-        dt = self.extract_datetime_object(date)
+        dt = get_datetime_from_string(date)
         if dt is None:
             raise RuntimeError(f"Could not parse a date from {date}")
         parent_id = find_or_create_meeting_folder(

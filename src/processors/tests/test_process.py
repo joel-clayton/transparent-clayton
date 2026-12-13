@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import date, datetime
+from datetime import datetime
 from unittest.mock import patch
 
 from src.processors.process import Processor
@@ -16,47 +16,6 @@ class _StubProcessor(Processor):
         # constructor derives source_type/meeting_type/redis_key from the ledger key.
         self.job_type = job_type
         super().__init__(SourceType.CITY_COUNCIL_MEETING)
-
-
-class TestExtractDateOrDatetime(unittest.TestCase):
-    def setUp(self):
-        self.processor = _StubProcessor()
-
-    def test_returns_datetime_for_datetime_string(self):
-        result = self.processor.extract_date_or_datetime("2026-05-08 07_00 PM")
-        self.assertEqual(result, datetime(2026, 5, 8, 19, 0))
-        self.assertIsInstance(result, datetime)
-
-    def test_returns_date_for_date_string(self):
-        result = self.processor.extract_date_or_datetime("2026-05-08")
-        self.assertEqual(result, date(2026, 5, 8))
-        self.assertNotIsInstance(result, datetime)
-
-    def test_extracts_from_embedded_filename(self):
-        result = self.processor.extract_date_or_datetime(
-            "City Council Meeting 2026-05-08 07_00 PM - foo.mp4"
-        )
-        self.assertEqual(result, datetime(2026, 5, 8, 19, 0))
-
-    def test_returns_none_when_no_match(self):
-        self.assertIsNone(self.processor.extract_date_or_datetime("nothing useful"))
-
-
-class TestExtractDatetimeObject(unittest.TestCase):
-    def setUp(self):
-        self.processor = _StubProcessor()
-
-    def test_returns_datetime_for_datetime_string(self):
-        result = self.processor.extract_datetime_object("2026-05-08 07_00 PM")
-        self.assertEqual(result, datetime(2026, 5, 8, 19, 0))
-
-    def test_promotes_date_to_midnight_datetime(self):
-        result = self.processor.extract_datetime_object("2026-05-08")
-        self.assertEqual(result, datetime(2026, 5, 8, 0, 0))
-        self.assertIsInstance(result, datetime)
-
-    def test_returns_none_when_no_match(self):
-        self.assertIsNone(self.processor.extract_datetime_object("nothing"))
 
 
 class TestConstructFilenameAndFilepath(unittest.TestCase):
