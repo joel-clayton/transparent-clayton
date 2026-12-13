@@ -31,7 +31,11 @@ from src.settings import (
 )
 from src.storage_layout import resolve_existing_file
 from src.types import JobType, SourceType
-from src.util import get_year_string_from_string, send_to_discord_bots
+from src.util import (
+    get_datetime_from_string,
+    get_year_string_from_string,
+    send_to_discord_bots,
+)
 
 # If modifying these scopes, delete the cached token (DRIVE_TOKEN_FILE) to force
 # re-consent with the new set. drive.metadata is intentionally omitted — nothing
@@ -116,7 +120,7 @@ class TranscriptUploader(Processor):
         return folders[0]["id"]
 
     def create_file(self, parent_id: str, date: str) -> str:  # type: ignore
-        if not self.extract_date_or_datetime(date):
+        if get_datetime_from_string(date) is None:
             raise Exception(f"Could not extract date or datetime from {date}")
         source_filename = self.meeting_type.file_template.format(date, ".txt")
         # Type-tag the Drive name ("... - Transcript") so existence is verifiable by
@@ -333,7 +337,7 @@ class TranscriptUploader(Processor):
         return ids
 
     def process_for_date(self, date: str) -> None:
-        dt = self.extract_datetime_object(date)
+        dt = get_datetime_from_string(date)
         if dt and dt < self._floor:  # strict, matching the base Processor + transcribe
             self.logger.debug(f"Skipping {date}, older than {self._floor}")
             return None

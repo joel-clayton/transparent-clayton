@@ -1,11 +1,11 @@
 import logging
 import os
 import re
-from datetime import date, datetime
+from datetime import datetime
 from typing import List
 
 from celery_app import r
-from src.constants import DATETIME_PATTERN, DATETIME_FORMAT, DATE_PATTERN, DATE_FORMAT
+from src.constants import DATETIME_PATTERN, DATE_PATTERN
 from src.meeting_types import MeetingType
 from src.processors.constants import EARLIEST
 from src.types import (
@@ -23,7 +23,7 @@ from src.storage_layout import (
     write_dir_for_bucket,
 )
 from src.processors.batch import run_batch
-from src.util import get_datetime_string_from_string, get_date_string_from_string
+from src.util import get_datetime_from_string
 
 
 class Processor:
@@ -110,30 +110,6 @@ class Processor:
     def gather_output_dates(self) -> List:
         raise NotImplementedError
 
-    def extract_date_or_datetime(self, text: str) -> datetime | date | None:
-        datetime_str = get_datetime_string_from_string(text)
-        if datetime_str:
-            try:
-                return datetime.strptime(datetime_str, DATETIME_FORMAT)
-            except ValueError as e:
-                self.logger.debug(f"Could not parse datetime from {text}: {e}")
-
-        date_str = get_date_string_from_string(text)
-        if date_str:
-            try:
-                return datetime.strptime(date_str, DATE_FORMAT).date()
-            except ValueError as e:
-                self.logger.debug(f"Could not parse date from {text}: {e}")
-        return None
-
-    def extract_datetime_object(self, text: str) -> datetime | None:
-        parsed = self.extract_date_or_datetime(text)
-        if parsed is None:
-            return None
-        if isinstance(parsed, datetime):
-            return parsed
-        return datetime.combine(parsed, datetime.min.time())
-
     def get_most_recent_missing_dates(self) -> List[str]:
         input_dates = sorted(self.gather_input_dates())
         output_dates = sorted(self.gather_output_dates())
@@ -159,7 +135,7 @@ class Processor:
         """Whether ``date_str`` is on or after ``floor``. An unparseable date is
         kept (returns True) so it reaches ``process_for_date`` and surfaces as a
         real failure rather than being silently dropped."""
-        dt = self.extract_datetime_object(date_str)
+        dt = get_datetime_from_string(date_str)
         return dt is None or dt >= floor
 
     def _mark_processed(self, date_str: str) -> None:

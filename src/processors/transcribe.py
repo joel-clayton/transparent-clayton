@@ -9,6 +9,7 @@ from src.constants import NO_AUDIO_KEY, TRANSCRIPT_UPLOADED_KEY
 from src.processors.process import Processor
 from src.settings import EXTRACTED_AUDIO_DIR, TRANSCRIBED_DIR
 from src.types import JobType
+from src.util import get_datetime_from_string
 from src.app_secrets import ASSEMBLY_AI_AUTH_KEY
 
 base_url = "https://api.assemblyai.com"
@@ -46,7 +47,7 @@ class Transcriber(Processor):
         return sorted(set(self.gather_dates(TRANSCRIBED_DIR)) | self._no_audio_dates())
 
     def process_for_date(self, date: str) -> None:
-        dt = self.extract_datetime_object(date)
+        dt = get_datetime_from_string(date)
 
         # Floor on the run's floor (self._floor; default EARLIEST), like every other
         # stage. The old hardcoded 2025-11-01 gate was the TurboScribe→AssemblyAI
