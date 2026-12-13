@@ -92,7 +92,7 @@ def _scrape_type_for_download(meeting_type: MeetingType) -> list[Meeting]:
 
 
 @app.task()
-def get_cc_meeting_details_for_download() -> None:
+def get_meeting_details_for_download() -> None:
     try:
         # Scrape each configured meeting type into its own worklist. Inside the
         # try so an unmounted volume (get_latest_downloaded_date raises) surfaces
@@ -133,49 +133,49 @@ def get_cc_meeting_details_for_download() -> None:
 # place the per-type fan-out lives); every processor is keyed by the SourceType
 # enum and derives its MeetingType internally.
 @app.task
-def download_cc_meeting_video() -> None:
+def download_meeting_video() -> None:
     run_across_types(Downloader)
 
 
 @app.task
-def compress_cc_meeting_video() -> None:
+def compress_meeting_video() -> None:
     run_across_types(Compressor)
 
 
 @app.task
-def upload_cc_meeting_video() -> None:
+def upload_meeting_video() -> None:
     run_publisher("upload_video")
 
 
 @app.task
-def extract_cc_meeting_audio() -> None:
+def extract_meeting_audio() -> None:
     run_across_types(Extractor)
 
 
 @app.task
-def transcribe_cc_meeting_audio() -> None:
+def transcribe_meeting_audio() -> None:
     run_across_types(Transcriber)
 
 
 @app.task
-def download_cc_meeting_docs() -> None:
+def download_meeting_docs() -> None:
     # Always-on: persist each meeting's documents to disk regardless of whether
     # Google Drive publishing is enabled.
     run_across_types(DocumentDownloader)
 
 
 @app.task
-def upload_cc_meeting_transcript() -> None:
+def upload_meeting_transcript() -> None:
     run_publisher("upload_transcript")
 
 
 @app.task
-def upload_cc_meeting_docs() -> None:
+def upload_meeting_docs() -> None:
     run_publisher("upload_docs")
 
 
 @app.task
-def summarize_cc_meeting() -> None:
+def summarize_meeting() -> None:
     # Section engine (TRA-176 increment 2): per-agenda-item summaries + RAG index,
     # writing the same Summaries/*.md the wiki consumes. Supersedes the whole-meeting
     # Summarizer at this stage slot.
@@ -193,7 +193,7 @@ def summarize_cc_meeting() -> None:
 
 
 @app.task
-def enrich_cc_meeting() -> None:
+def enrich_meeting() -> None:
     # Turn each generated summary into the wiki's publishable artifact and own the
     # wiki-refresh trigger (decoupling summary generation from publishing). Currently
     # a pass-through over the summary's .md; section deep links land here later.
@@ -203,12 +203,12 @@ def enrich_cc_meeting() -> None:
 
 
 @app.task
-def update_cc_mtg_wiki() -> None:
+def update_meeting_wiki() -> None:
     run_publisher("update_wiki")
 
 
 @app.task
-def publish_cc_meeting_summary_pdf() -> None:
+def publish_meeting_summary_pdf() -> None:
     run_publisher("publish_pdf")
 
 
@@ -218,7 +218,7 @@ def notify_success() -> None:
 
 
 @app.task
-def cc_meeting_workflow() -> None:
+def meeting_workflow() -> None:
     workflow.apply_async()
 
 
@@ -245,28 +245,28 @@ def log_error(request: object, exc: BaseException, traceback: object) -> None:
 # extract/transcribe) and notify always run — disabling every destination yields
 # a disk-only pipeline that still produces every artifact locally.
 _STAGES: list[tuple[Any, str | None]] = [
-    (get_cc_meeting_details_for_download, None),
-    (download_cc_meeting_video, None),
-    (compress_cc_meeting_video, None),
-    (upload_cc_meeting_video, "upload_video"),
-    (extract_cc_meeting_audio, None),
-    (transcribe_cc_meeting_audio, None),
-    (download_cc_meeting_docs, None),
-    (upload_cc_meeting_transcript, "upload_transcript"),
-    (upload_cc_meeting_docs, "upload_docs"),
+    (get_meeting_details_for_download, None),
+    (download_meeting_video, None),
+    (compress_meeting_video, None),
+    (upload_meeting_video, "upload_video"),
+    (extract_meeting_audio, None),
+    (transcribe_meeting_audio, None),
+    (download_meeting_docs, None),
+    (upload_meeting_transcript, "upload_transcript"),
+    (upload_meeting_docs, "upload_docs"),
     # Summarize after the transcript and documents are in place, before the wiki
     # renders (it embeds the summary). Always-on local stage, like transcribe.
-    (summarize_cc_meeting, None),
+    (summarize_meeting, None),
     # Enrich the summary into the wiki's publishable artifact (section deep links)
     # and flag the wiki — the trigger the summary stage used to set. Between
     # summarize and the wiki; always-on, degrades to a pass-through flag.
-    (enrich_cc_meeting, None),
-    (update_cc_mtg_wiki, "update_wiki"),
+    (enrich_meeting, None),
+    (update_meeting_wiki, "update_wiki"),
     # After the wiki page is live (the PDF's "read online" link/QR resolves),
     # render the shareable summary PDF, upload it to Drive, and post the link to
     # Discord. Opt-in publisher (SUMMARY_PDF_ENABLED) — dropped from the chain when
     # disabled, like any destination.
-    (publish_cc_meeting_summary_pdf, "publish_pdf"),
+    (publish_meeting_summary_pdf, "publish_pdf"),
     (notify_success, None),
 ]
 
@@ -298,8 +298,8 @@ workflow = build_workflow()
 WORKFLOW_EXPIRES_SECONDS = 55 * 60
 
 app.conf.beat_schedule = {
-    "cc-meeting-workflow": {
-        "task": "src.tasks.cc_meeting_workflow",
+    "meeting-workflow": {
+        "task": "src.tasks.meeting_workflow",
         "schedule": crontab(hour="*,8-18", minute=0),
         "options": {"expires": WORKFLOW_EXPIRES_SECONDS},
     },

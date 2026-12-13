@@ -8,21 +8,21 @@ from src import settings
 from src.meeting_types import BUDGET_AND_AUDIT, CITY_COUNCIL, PLANNING_COMMISSION
 
 ALWAYS_ON = {
-    "src.tasks.get_cc_meeting_details_for_download",
-    "src.tasks.download_cc_meeting_video",
-    "src.tasks.compress_cc_meeting_video",
-    "src.tasks.extract_cc_meeting_audio",
-    "src.tasks.transcribe_cc_meeting_audio",
-    "src.tasks.download_cc_meeting_docs",
-    "src.tasks.summarize_cc_meeting",
-    "src.tasks.enrich_cc_meeting",
+    "src.tasks.get_meeting_details_for_download",
+    "src.tasks.download_meeting_video",
+    "src.tasks.compress_meeting_video",
+    "src.tasks.extract_meeting_audio",
+    "src.tasks.transcribe_meeting_audio",
+    "src.tasks.download_meeting_docs",
+    "src.tasks.summarize_meeting",
+    "src.tasks.enrich_meeting",
     "src.tasks.notify_success",
 }
 PUBLISHING = {
-    "src.tasks.upload_cc_meeting_video",
-    "src.tasks.upload_cc_meeting_transcript",
-    "src.tasks.upload_cc_meeting_docs",
-    "src.tasks.update_cc_mtg_wiki",
+    "src.tasks.upload_meeting_video",
+    "src.tasks.upload_meeting_transcript",
+    "src.tasks.upload_meeting_docs",
+    "src.tasks.update_meeting_wiki",
 }
 
 
@@ -110,18 +110,18 @@ class TestBuildWorkflow(unittest.TestCase):
         self.assertEqual(
             names,
             [
-                "src.tasks.get_cc_meeting_details_for_download",
-                "src.tasks.download_cc_meeting_video",
-                "src.tasks.compress_cc_meeting_video",
-                "src.tasks.upload_cc_meeting_video",
-                "src.tasks.extract_cc_meeting_audio",
-                "src.tasks.transcribe_cc_meeting_audio",
-                "src.tasks.download_cc_meeting_docs",
-                "src.tasks.upload_cc_meeting_transcript",
-                "src.tasks.upload_cc_meeting_docs",
-                "src.tasks.summarize_cc_meeting",
-                "src.tasks.enrich_cc_meeting",
-                "src.tasks.update_cc_mtg_wiki",
+                "src.tasks.get_meeting_details_for_download",
+                "src.tasks.download_meeting_video",
+                "src.tasks.compress_meeting_video",
+                "src.tasks.upload_meeting_video",
+                "src.tasks.extract_meeting_audio",
+                "src.tasks.transcribe_meeting_audio",
+                "src.tasks.download_meeting_docs",
+                "src.tasks.upload_meeting_transcript",
+                "src.tasks.upload_meeting_docs",
+                "src.tasks.summarize_meeting",
+                "src.tasks.enrich_meeting",
+                "src.tasks.update_meeting_wiki",
                 "src.tasks.notify_success",
             ],
         )
@@ -133,23 +133,23 @@ class TestBuildWorkflow(unittest.TestCase):
         self.assertEqual(
             names[-3:],
             [
-                "src.tasks.update_cc_mtg_wiki",
-                "src.tasks.publish_cc_meeting_summary_pdf",
+                "src.tasks.update_meeting_wiki",
+                "src.tasks.publish_meeting_summary_pdf",
                 "src.tasks.notify_success",
             ],
         )
 
     def test_disabling_youtube_drops_only_the_video_upload(self):
         names = set(_stage_names(disabled={"youtube"}))
-        self.assertNotIn("src.tasks.upload_cc_meeting_video", names)
-        self.assertIn("src.tasks.upload_cc_meeting_transcript", names)
-        self.assertIn("src.tasks.update_cc_mtg_wiki", names)
+        self.assertNotIn("src.tasks.upload_meeting_video", names)
+        self.assertIn("src.tasks.upload_meeting_transcript", names)
+        self.assertIn("src.tasks.update_meeting_wiki", names)
 
     def test_disabling_google_docs_drops_transcript_and_documents(self):
         names = set(_stage_names(disabled={"google_docs"}))
-        self.assertNotIn("src.tasks.upload_cc_meeting_transcript", names)
-        self.assertNotIn("src.tasks.upload_cc_meeting_docs", names)
-        self.assertIn("src.tasks.upload_cc_meeting_video", names)
+        self.assertNotIn("src.tasks.upload_meeting_transcript", names)
+        self.assertNotIn("src.tasks.upload_meeting_docs", names)
+        self.assertIn("src.tasks.upload_meeting_video", names)
 
     def test_disk_only_drops_all_publishing_stages(self):
         names = set(_stage_names(disabled={"all"}))
