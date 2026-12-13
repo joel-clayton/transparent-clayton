@@ -9,12 +9,15 @@ layer: the same processors run, in the same order, across the same meeting types
 import logging
 
 from src import settings
+from src.processors.dispatch import run_across_types
 from src.processors.publish_summary_pdf import SummaryPdfSharer
+from src.processors.update_static_site import StaticSiteUpdater
 from src.processors.update_wiki import WikiUpdater
 from src.processors.upload_docs import DocumentUploader
 from src.processors.upload_transcript import TranscriptUploader
 from src.processors.upload_video import VideoUploader
 from src.publishers.base import Publisher
+from src.types import MEETING_TYPE_BY_SOURCE
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +46,23 @@ class WikiPublisher(Publisher):
     processor_class = WikiUpdater
 
 
+class ZensicalPublisher(Publisher):
+    name = "update_static_site"
+    destination = "static_site"
+    processor_class = StaticSiteUpdater
+
+    def run(self) -> None:
+        """Render every meeting type's pages (like any publisher), then emit the
+        site-wide pages once. The per-type ``run_across_types`` pass writes the
+        meeting pages and each type's index; the site-wide pass writes the meetings
+        root and the combined transparency page, which depend on which type pages
+        exist and so must come after. One extra ``StaticSiteUpdater`` builds them;
+        its source type is immaterial (the site-wide gather spans all types)."""
+        run_across_types(self.processor_class)
+        any_source = next(iter(MEETING_TYPE_BY_SOURCE))
+        StaticSiteUpdater(any_source).write_site_pages()
+
+
 class SummaryPdfPublisher(Publisher):
     name = "publish_pdf"
     destination = "summary_pdf"
@@ -63,6 +83,7 @@ PUBLISHERS: dict[str, Publisher] = {
         TranscriptUploadPublisher(),
         DocumentUploadPublisher(),
         WikiPublisher(),
+        ZensicalPublisher(),
         SummaryPdfPublisher(),
     )
 }

@@ -208,6 +208,11 @@ def update_meeting_wiki() -> None:
 
 
 @app.task
+def update_meeting_static_site() -> None:
+    run_publisher("update_static_site")
+
+
+@app.task
 def publish_meeting_summary_pdf() -> None:
     run_publisher("publish_pdf")
 
@@ -262,6 +267,10 @@ _STAGES: list[tuple[Any, str | None]] = [
     # summarize and the wiki; always-on, degrades to a pass-through flag.
     (enrich_meeting, None),
     (update_meeting_wiki, "update_wiki"),
+    # Re-render the Zensical static site from the same gathered data (TRA-161 M1).
+    # After the wiki so the two publish in parallel for A/B during the migration;
+    # independently toggled via DISABLED_PUBLISHERS ("static_site").
+    (update_meeting_static_site, "update_static_site"),
     # After the wiki page is live (the PDF's "read online" link/QR resolves),
     # render the shareable summary PDF, upload it to Drive, and post the link to
     # Discord. Opt-in publisher (SUMMARY_PDF_ENABLED) — dropped from the chain when

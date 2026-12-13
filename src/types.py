@@ -70,6 +70,11 @@ class JobType(Enum):
     # Runs after UPDATE_WIKI; opt-in publisher. Its idempotency ledger is
     # SUMMARY_PDF_SHARED_KEY. See src/processors/publish_summary_pdf.py.
     PUBLISH_SUMMARY_PDF = 11
+    # Render each meeting as a Markdown page in the Zensical static-site subtree
+    # (TRA-161 M1). Runs after UPDATE_WIKI; pluggable publisher (destination
+    # "static_site"). Like the wiki it has no distinct stage file output of its own
+    # under job_paths — it writes into the publisher-owned docs tree directly.
+    UPDATE_STATIC_SITE = 12
 
 
 job_paths = {
