@@ -4,12 +4,13 @@ from unittest.mock import MagicMock, patch
 from src.processors.compress import Compressor
 from src.processors.constants import VIDEO_LARGE_SEGMENT_TIME
 from src.processors.tests._helpers import TempDirTestCase
+from src.types import SourceType
 
 
 class TestCompressorGatherDates(TempDirTestCase):
     def setUp(self):
         super().setUp()
-        self.compressor = Compressor()
+        self.compressor = Compressor(SourceType.CITY_COUNCIL_MEETING)
         self.input_tmp = self.tmpdir
         self.output_tmp = self.make_tmpdir()
 
@@ -46,7 +47,7 @@ class TestCompressAlwaysSingleSegment(TempDirTestCase):
     def test_uses_large_segment_time_so_every_meeting_is_one_file(self):
         # TRA-203: no size-based split — the segment length is always long enough that
         # a meeting compresses to a single "… - 000" part (one video, one link).
-        c = Compressor()
+        c = Compressor(SourceType.CITY_COUNCIL_MEETING)
         captured: dict = {}
 
         def fake_output(_stream, _path, **kwargs):

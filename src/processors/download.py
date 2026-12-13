@@ -12,7 +12,7 @@ from src.constants import DETAIL_KEY, SCRAPED_KEY, DOWNLOADED_KEY
 from src.processors.process import Processor
 from src.settings import DOWNLOADED_DIR
 from src.storage_layout import write_dir_for_bucket
-from src.types import JobType, SourceType, MEETING_TYPE_BY_SOURCE
+from src.types import JobType
 
 PLAYER_URL = (
     "https://claytonca.granicus.com/player/clip/{clip_id}?view_id=1&redirect=true"
@@ -33,14 +33,8 @@ if DENO_PATH:
 
 
 class Downloader(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.job_type = JobType.DOWNLOAD
-        self.source_type = source_type
-        self.meeting_type = MEETING_TYPE_BY_SOURCE[source_type]
-        self.redis_key = self.meeting_type.redis_key(DOWNLOADED_KEY)
-        super().__init__()
+    job_type = JobType.DOWNLOAD
+    ledger_key = DOWNLOADED_KEY
 
     def gather_input_dates(self) -> List:
         dates_to_upload = r.get(self.meeting_type.redis_key(SCRAPED_KEY))

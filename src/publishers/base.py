@@ -10,10 +10,11 @@ destination defaults to enabled, so the pipeline behaves exactly as before until
 a destination is explicitly turned off.
 """
 
-from abc import ABC, abstractmethod
+from abc import ABC
 
 from src import settings
 from src.meeting_types import MeetingType
+from src.processors.dispatch import ProcessorFactory, run_across_types
 
 
 def is_destination_enabled(destination: str) -> bool:
@@ -41,13 +42,16 @@ class Publisher(ABC):
     #: Config grouping for enable/disable (e.g. "youtube", "google_docs", "wiki").
     #: Several stages may share a destination (transcripts + documents = Drive).
     destination: str
+    #: The processor this stage wraps. ``run`` fans it out across every meeting
+    #: type, so a publisher declares its processor instead of copying the loop.
+    processor_class: ProcessorFactory
 
     def is_enabled(self) -> bool:
         return is_destination_enabled(self.destination)
 
-    @abstractmethod
     def run(self) -> None:
         """Execute this stage across all meeting types, idempotently."""
+        run_across_types(self.processor_class)
 
     def reconcile_state(
         self, meeting_type: MeetingType, meeting_key: str

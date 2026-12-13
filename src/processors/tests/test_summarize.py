@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from src.processors.summarize import Summarizer, _build_prompt
+from src.types import SourceType
 
 
 class TestBuildPrompt(unittest.TestCase):
@@ -28,7 +29,7 @@ class TestProcessForDate(unittest.TestCase):
             f.write("TRANSCRIPT BODY")
         out = os.path.join(tmp.name, "s.md")
 
-        s = Summarizer()
+        s = Summarizer(SourceType.CITY_COUNCIL_MEETING)
         with (
             patch.object(
                 s, "construct_filepath_for_date", side_effect=[transcript, out]
@@ -60,7 +61,7 @@ class TestProcessForDate(unittest.TestCase):
         transcript = os.path.join(tmp.name, "t.txt")
         with open(transcript, "w") as f:
             f.write("body")
-        s = Summarizer()
+        s = Summarizer(SourceType.CITY_COUNCIL_MEETING)
         with (
             patch.object(
                 s, "construct_filepath_for_date", side_effect=[transcript, "/out.md"]
@@ -75,7 +76,7 @@ class TestProcessForDate(unittest.TestCase):
 
 class TestRecordLegacySummaries(unittest.TestCase):
     def test_flags_summaries_this_stage_did_not_generate(self):
-        s = Summarizer()
+        s = Summarizer(SourceType.CITY_COUNCIL_MEETING)
         with (
             patch.object(s, "gather_dates", return_value=["d1", "d2", "d3"]),
             patch("src.processors.summarize.r") as r,
@@ -89,7 +90,7 @@ class TestRecordLegacySummaries(unittest.TestCase):
         self.assertEqual(set(args[1:]), {"d1", "d3"})
 
     def test_no_legacy_means_no_write(self):
-        s = Summarizer()
+        s = Summarizer(SourceType.CITY_COUNCIL_MEETING)
         with (
             patch.object(s, "gather_dates", return_value=["d1"]),
             patch("src.processors.summarize.r") as r,

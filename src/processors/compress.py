@@ -16,18 +16,13 @@ from src.constants import COMPRESSED_KEY
 from src.processors.constants import VIDEO_LARGE_SEGMENT_TIME
 from src.processors.process import Processor
 from src.settings import DOWNLOADED_DIR, COMPRESSED_DIR
-from src.types import JobType, SourceType, MEETING_TYPE_BY_SOURCE
+from src.types import JobType
 
 
 class Compressor(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.input_job_type = JobType.DOWNLOAD
-        self.job_type = JobType.COMPRESS
-        self.source_type = source_type
-        self.redis_key = MEETING_TYPE_BY_SOURCE[source_type].redis_key(COMPRESSED_KEY)
-        super().__init__()
+    input_job_type = JobType.DOWNLOAD
+    job_type = JobType.COMPRESS
+    ledger_key = COMPRESSED_KEY
 
     def gather_input_dates(self) -> List:
         return self.gather_dates(DOWNLOADED_DIR)

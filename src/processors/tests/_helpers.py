@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from src.types import SourceType
+
 
 class TempDirTestCase(unittest.TestCase):
     """Provides self-cleaning tempdirs and a touch helper for filename-based tests."""
@@ -22,6 +24,6 @@ class TempDirTestCase(unittest.TestCase):
         return path
 
 
-def make_uploader(cls, auth_return=None):
+def make_uploader(cls, auth_return=None, source_type=SourceType.CITY_COUNCIL_MEETING):
     with patch.object(cls, "authenticate", return_value=auth_return):
-        return cls()
+        return cls(source_type)

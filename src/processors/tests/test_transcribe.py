@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from src.processors.transcribe import Transcriber, _is_no_audio_error
+from src.types import SourceType
 from src.processors.tests._helpers import TempDirTestCase
 
 
@@ -20,7 +21,7 @@ class TestNoAudioDetection(unittest.TestCase):
 class TestTranscriberGatherDates(TempDirTestCase):
     def setUp(self):
         super().setUp()
-        self.transcriber = Transcriber()
+        self.transcriber = Transcriber(SourceType.CITY_COUNCIL_MEETING)
         self.input_tmp = self.tmpdir
         self.output_tmp = self.make_tmpdir()
 
@@ -77,7 +78,7 @@ class TestTranscriberGatherDates(TempDirTestCase):
 
 class TestTranscriberCutoffSkip(unittest.TestCase):
     def setUp(self):
-        self.transcriber = Transcriber()
+        self.transcriber = Transcriber(SourceType.CITY_COUNCIL_MEETING)
 
     def test_skips_date_before_cutoff(self):
         with patch("src.processors.transcribe.requests.post") as mock_post:

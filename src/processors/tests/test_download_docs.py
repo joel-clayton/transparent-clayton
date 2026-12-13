@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from src.meeting_types import CITY_COUNCIL
 from src.processors.download_docs import DocumentDownloader
+from src.types import SourceType
 
 
 class TestDocumentDownloader(unittest.TestCase):
@@ -23,7 +23,7 @@ class TestDocumentDownloader(unittest.TestCase):
             ),
             patch("src.processors.batch.alert") as alert,
         ):
-            DocumentDownloader(CITY_COUNCIL).process()
+            DocumentDownloader(SourceType.CITY_COUNCIL_MEETING).process()
         return alert
 
     def test_saves_each_document_and_continues_past_a_failure(self):

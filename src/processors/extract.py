@@ -15,18 +15,13 @@ import ffmpeg
 from src.constants import EXTRACTED_KEY
 from src.processors.process import Processor
 from src.settings import EXTRACTED_AUDIO_DIR, DOWNLOADED_DIR
-from src.types import SourceType, JobType, MEETING_TYPE_BY_SOURCE
+from src.types import JobType
 
 
 class Extractor(Processor):
-    def __init__(
-        self, source_type: SourceType = SourceType.CITY_COUNCIL_MEETING
-    ) -> None:
-        self.input_job_type = JobType.DOWNLOAD
-        self.job_type = JobType.EXTRACT_AUDIO
-        self.source_type = source_type
-        self.redis_key = MEETING_TYPE_BY_SOURCE[source_type].redis_key(EXTRACTED_KEY)
-        super().__init__()
+    input_job_type = JobType.DOWNLOAD
+    job_type = JobType.EXTRACT_AUDIO
+    ledger_key = EXTRACTED_KEY
 
     def gather_input_dates(self) -> List:
         return self.gather_dates(DOWNLOADED_DIR)

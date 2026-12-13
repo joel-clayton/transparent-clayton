@@ -156,8 +156,8 @@ def _only(processor: Any, key: str | None) -> Any:
 
 
 def _run_docs(source_type: Any, meeting_type: Any) -> None:
-    DocumentDownloader(meeting_type).process()
-    DocumentUploader(meeting_type).process()
+    DocumentDownloader(source_type).process()
+    DocumentUploader(source_type).process()
     # The wiki stage floors via the base Processor, so pass the backfill floor or
     # historical year-page entries would be skipped.
     WikiUpdater(source_type).process(BACKFILL_FLOOR)
@@ -266,8 +266,8 @@ def _run_video(
     # docs-only meetings too, so without this WikiUpdater would render their rows
     # with no document links and never re-render them. (Also archives the video
     # meetings' own agendas/minutes.) Idempotent with a prior --stage docs run.
-    DocumentDownloader(meeting_type).process()
-    DocumentUploader(meeting_type).process()
+    DocumentDownloader(source_type).process()
+    DocumentUploader(source_type).process()
     WikiUpdater(source_type).process(BACKFILL_FLOOR)
 
 
