@@ -157,5 +157,26 @@ class TestBuildWorkflow(unittest.TestCase):
         self.assertEqual(names, ALWAYS_ON)
 
 
+class TestLogError(unittest.TestCase):
+    def test_real_failure_sends_exception_and_traceback(self):
+        exc = RuntimeError("database is on fire")
+        with mock.patch("src.tasks.send_to_discord_bots") as send:
+            tasks.log_error("REQ", exc, "Traceback (most recent call last): ...")
+        # The whole point of the handler: the diagnostics actually go out, as one
+        # message that includes the exception AND the traceback (not just REQUEST).
+        send.assert_called_once()
+        body = send.call_args.args[0]
+        self.assertIn("database is on fire", body)
+        self.assertIn("Traceback (most recent call last): ...", body)
+        self.assertIn("REQ", body)
+
+    def test_exited_early_sends_nothing_and_stays_quiet(self):
+        # The normal empty run: the scrape stage raised Ignore(EXITED_EARLY).
+        exc = Exception(tasks.EXITED_EARLY)
+        with mock.patch("src.tasks.send_to_discord_bots") as send:
+            tasks.log_error("REQ", exc, "tb")
+        send.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
