@@ -14,6 +14,8 @@ import pywikibot
 from pywikibot.textlib import Section
 
 from src.constants import (
+    NATURAL_DATETIME_FORMAT,
+    NATURAL_DATE_FORMAT,
     WIKI_UPDATED_KEY,
     WIKI_REFRESH_KEY,
     DETAIL_KEY,
@@ -35,8 +37,6 @@ from src.processors.constants import (
     WIKI_NO_MATERIALS_PAGE,
     WIKI_NO_MATERIALS_INTRO,
     WIKI_NO_MATERIALS_EMPTY,
-    NATURAL_DATETIME_FORMAT,
-    NATURAL_DATE_FORMAT,
     WIKI_AI_SECTION_TITLE,
 )
 from src.processors.process import Processor

@@ -9,7 +9,7 @@ from src.constants import NO_AUDIO_KEY, TRANSCRIPT_UPLOADED_KEY
 from src.processors.process import Processor
 from src.settings import EXTRACTED_AUDIO_DIR, TRANSCRIBED_DIR
 from src.types import JobType
-from src.secrets import ASSEMBLY_AI_AUTH_KEY
+from src.app_secrets import ASSEMBLY_AI_AUTH_KEY
 
 base_url = "https://api.assemblyai.com"
 headers = {"authorization": ASSEMBLY_AI_AUTH_KEY}

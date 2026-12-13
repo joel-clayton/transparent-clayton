@@ -16,7 +16,7 @@ from typing import Dict, List, Mapping
 from celery_app import r
 from src.constants import DATE_FORMAT, DATETIME_FORMAT
 from src.meeting_types import MeetingType
-from src.processors.constants import NATURAL_DATE_FORMAT
+from src.constants import NATURAL_DATE_FORMAT
 from src.processors.helpers.enrich_links import VideoPart, build_item_video_links
 from src.processors.helpers.summary_pdf import PdfMeeting
 from src.processors.helpers.video_links import resolve_video_parts

@@ -13,15 +13,13 @@ from src.constants import (
     DATETIME_OUTPUT_PATTERN,
     DATETIME_FORMAT,
     DATE_FORMAT,
-)
-from src.processors.constants import (
     FORMAL_DATE_PATTERN,
     FORMAL_DATETIME_PATTERN,
     NATURAL_DATE_FORMAT,
     NATURAL_DATETIME_FORMAT,
     TIME_PATTERN,
 )
-from src.secrets import DISCORD_WEBHOOK_BOTS
+from src.app_secrets import DISCORD_WEBHOOK_BOTS
 
 logger = logging.getLogger(__name__)
 

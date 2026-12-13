@@ -55,11 +55,6 @@ WIKI_NO_AUDIO_INTRO = (
     "no usable audio, so no transcript could be produced."
 )
 
-FORMAL_DATE_PATTERN = r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}"
-FORMAL_DATETIME_PATTERN = r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4} \d{1,2}:\d{2} (?:AM|PM)"
-TIME_PATTERN = r"\d{1,2}[:_]\d{2} (?:AM|PM)"
-NATURAL_DATE_FORMAT = "%B %d, %Y"
-NATURAL_DATETIME_FORMAT = "%B %d, %Y %I:%M %p"
 MIN_COMPRESSED_VIDEO_MB = 3
 
 WIKI_MTG_SECTION_TITLE = """== {meeting_key} =="""
