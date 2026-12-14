@@ -28,6 +28,7 @@ class _Updater(StaticSiteUpdater):
         self.input_keys = sorted(keys)
         self._keys = keys
         self.logger = logging.getLogger("test-static-site")
+        self.written_paths: set[str] = set()
 
     def gather_input_dates(self):
         return list(self._keys)
@@ -83,6 +84,14 @@ class TestRenderRun(unittest.TestCase):
             # Type landing links to the year index.
             type_index = os.path.join(docs, "meetings", "city-council", "index.md")
             self.assertIn("(2026/index.md)", open(type_index, encoding="utf-8").read())
+
+            # Every written page is recorded (docs-relative, forward-slash) so the
+            # publisher can build the content-repo stale-cleanup manifest.
+            self.assertIn(
+                "meetings/city-council/2026/2026-05-08-07-00-pm.md", u.written_paths
+            )
+            self.assertIn("meetings/city-council/2026/index.md", u.written_paths)
+            self.assertIn("meetings/city-council/index.md", u.written_paths)
 
     def test_write_site_pages_links_only_present_types(self):
         with tempfile.TemporaryDirectory() as docs:
