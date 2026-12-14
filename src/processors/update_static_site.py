@@ -56,6 +56,18 @@ class StaticSiteUpdater(MeetingPublisher):
         super().__init__(source_type)
         self.docs_dir = STATIC_SITE_DOCS_DIR
         self.type_slug = slugify(self.meeting_type.display_name)
+        # Docs-relative (forward-slash) paths this instance has written this cycle;
+        # the publisher unions these across types to drive the content-repo
+        # stale-page manifest (M2). Harmless in M1 offline mode (just unused).
+        self.written_paths: set[str] = set()
+
+    def _emit(self, path: str, text: str) -> None:
+        """Write a generated page and record its docs-relative path for the
+        content-repo manifest (see :mod:`src.publishers.content_repo`)."""
+        _write(path, text)
+        self.written_paths.add(
+            os.path.relpath(path, self.docs_dir).replace(os.sep, "/")
+        )
 
     # --- paths ---------------------------------------------------------------
 
@@ -81,7 +93,7 @@ class StaticSiteUpdater(MeetingPublisher):
         meeting_details = self.gather_meeting_details(date)
         content = self._build_meeting_content(meeting_details)
         page = render_meeting_page(content, type_display=self.meeting_type.display_name)
-        _write(self._meeting_path(content.key), page)
+        self._emit(self._meeting_path(content.key), page)
         self.logger.info("Rendered static-site page for %s", content.key)
 
     def clean_up(self) -> None:
@@ -97,14 +109,14 @@ class StaticSiteUpdater(MeetingPublisher):
 
         display_name = self.meeting_type.display_name
         for year, meetings in by_year.items():
-            _write(
+            self._emit(
                 os.path.join(self._type_dir(), year, "index.md"),
                 render_year_index(display_name, year, meetings),
             )
 
         # The type landing page links to each year index (newest year first).
         years = [(year, f"{year}/index.md") for year in sorted(by_year, reverse=True)]
-        _write(
+        self._emit(
             os.path.join(self._type_dir(), "index.md"),
             render_type_index(display_name, years),
         )
@@ -123,11 +135,11 @@ class StaticSiteUpdater(MeetingPublisher):
             type_slug = slugify(meeting_type.display_name)
             if os.path.exists(os.path.join(meetings_root, type_slug, "index.md")):
                 present.append((meeting_type.display_name, f"{type_slug}/index.md"))
-        _write(
+        self._emit(
             os.path.join(meetings_root, "index.md"),
             render_meetings_index(present),
         )
-        _write(
+        self._emit(
             os.path.join(self.docs_dir, TRANSPARENCY_FILE),
             render_transparency_page(self.gather_transparency_content()),
         )

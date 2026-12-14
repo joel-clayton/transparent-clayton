@@ -62,17 +62,44 @@ DOCUMENTS_DIR = os.path.join(STORAGE_ROOT, "Documents") + os.sep
 # the disk-only install still produces them.
 PDFS_DIR = os.path.join(STORAGE_ROOT, "SummaryPDFs") + os.sep
 
-# --- Zensical static site (TRA-161 M1) ---------------------------------------
-# The MkDocs/Zensical project the ZensicalPublisher renders into. M1 is offline
-# (no Cloudflare, no content repo yet): the committed project scaffolding — the
-# templated ``mkdocs.yml`` and the authored ``docs/index.md`` — lives in the repo
-# at ``clayton_site/``, and the publisher writes its generated meeting subtree
-# under ``clayton_site/docs/`` (git-ignored, data). M2 points STATIC_SITE_DIR at a
-# cloned per-city content repo instead. ``docs_dir`` in mkdocs.yml is ``docs``, so
-# ``cd clayton_site && mkdocs build --strict`` builds what the publisher wrote.
+# --- Zensical content repo + static site (TRA-161 M1/M2) ---------------------
+# The MkDocs/Zensical project the ZensicalPublisher renders into. M1 is offline:
+# the committed scaffolding (templated ``mkdocs.yml`` + authored ``docs/index.md``)
+# lives in the repo at ``clayton_site/`` and the publisher writes its generated
+# subtree under ``clayton_site/docs/`` with no git involved.
+#
+# M2 points the publisher at a local working clone of a per-city **content repo**:
+# set CONTENT_REPO_REMOTE (any URL git can push to — an HTTPS token URL or an SSH
+# deploy key provisioned in Slice B; tests use a local bare repo). When it is set,
+# the publisher clones/pulls that repo into CONTENT_REPO_DIR, renders into its
+# ``docs/``, prunes pages it generated in prior cycles but not this one (via a
+# committed manifest), and commits + pushes the whole cycle in one commit — a
+# commit there triggers the Cloudflare build/deploy. Leaving CONTENT_REPO_REMOTE
+# empty keeps the M1 offline behavior exactly (no manifest, no git).
+CONTENT_REPO_REMOTE = os.environ.get("CONTENT_REPO_REMOTE", "").strip()
+CONTENT_REPO_BRANCH = os.environ.get("CONTENT_REPO_BRANCH", "main").strip()
+# Local working clone the pipeline renders into; defaults beside the storage root
+# so it stays off the pipeline repo. One clone per city install.
+CONTENT_REPO_DIR = os.environ.get(
+    "CONTENT_REPO_DIR", os.path.join(STORAGE_ROOT, "content_repo")
+)
+# Identity stamped on the pipeline's automated commits. Applied per-commit with
+# ``git -c`` so the machine's global git config is never mutated.
+CONTENT_REPO_AUTHOR_NAME = os.environ.get(
+    "CONTENT_REPO_AUTHOR_NAME", "Transparent Clayton Pipeline"
+)
+CONTENT_REPO_AUTHOR_EMAIL = os.environ.get(
+    "CONTENT_REPO_AUTHOR_EMAIL", "pipeline@transparent-clayton.com"
+)
+
+# Render target: the content-repo clone when a remote is configured (M2), else the
+# in-repo ``clayton_site/`` scaffold (M1). ``docs_dir`` in mkdocs.yml is ``docs``,
+# so ``mkdocs build --strict`` from STATIC_SITE_DIR builds what the publisher wrote.
 STATIC_SITE_DIR = os.environ.get(
     "STATIC_SITE_DIR",
-    os.path.join(
+    CONTENT_REPO_DIR
+    if CONTENT_REPO_REMOTE
+    else os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "clayton_site"
     ),
 )
