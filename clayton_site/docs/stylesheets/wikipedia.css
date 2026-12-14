@@ -16,6 +16,12 @@
   --md-typeset-a-color: #3366cc; /* Vector link blue */
   --md-primary-fg-color: #f8f9fa; /* light header bar background */
   --md-primary-bg-color: #202122; /* dark text/icons on the light header */
+  /* The header is now light, so the derived "on-primary" tints must flip from
+     Material's near-white defaults to translucent dark — otherwise the search
+     input's placeholder (color: --md-primary-bg-color--light) renders near-white
+     and nearly invisible against the light header. */
+  --md-primary-bg-color--light: rgba(32, 33, 34, 0.7);
+  --md-primary-bg-color--lighter: rgba(32, 33, 34, 0.3);
 }
 
 [data-md-color-scheme="slate"] {
