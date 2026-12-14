@@ -1,0 +1,108 @@
+/* Wikipedia-inspired look & feel for Transparent Clayton.
+ *
+ * Presentation only: this restyles the Material theme toward the familiar
+ * Wikipedia (Vector) reading experience — serif headings with the signature
+ * underline rule, a dense sans-serif body column, flat light chrome, and
+ * classic blue links. It changes nothing the pipeline emits; the Markdown is
+ * theme-agnostic, so this file is purely a build-time concern.
+ *
+ * Styling is layered on Material's own CSS custom properties where possible, so
+ * both the light ("default") and dark ("slate") palettes stay coherent. */
+
+/* ---- Palette: light scheme is the Wikipedia default -------------------- */
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: #ffffff;
+  --md-default-fg-color: #202122; /* Wikipedia body text */
+  --md-typeset-a-color: #3366cc; /* Vector link blue */
+  --md-primary-fg-color: #f8f9fa; /* light header bar background */
+  --md-primary-bg-color: #202122; /* dark text/icons on the light header */
+}
+
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #8ab4f8; /* readable link blue on dark */
+}
+
+/* ---- Chrome: flat and light, with a thin rule like Wikipedia's --------- */
+.md-header {
+  box-shadow: none;
+  border-bottom: 1px solid #a2a9b1;
+}
+[data-md-color-scheme="slate"] .md-header {
+  border-bottom-color: #3c4043;
+}
+
+/* ---- Reading column: denser than Material's default -------------------- */
+.md-typeset {
+  font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+/* ---- Headings: serif, normal weight; h1/h2 get the underline rule ------ */
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4 {
+  font-family: "Linux Libertine", Georgia, "Times New Roman", Times, serif;
+  color: inherit;
+  font-weight: 400;
+}
+.md-typeset h1,
+.md-typeset h2 {
+  border-bottom: 1px solid #a2a9b1;
+  padding-bottom: 0.15em;
+}
+[data-md-color-scheme="slate"] .md-typeset h1,
+[data-md-color-scheme="slate"] .md-typeset h2 {
+  border-bottom-color: #3c4043;
+}
+.md-typeset h1 {
+  font-size: 1.8em;
+  margin-bottom: 0.3em;
+}
+.md-typeset h2 {
+  font-size: 1.5em;
+  margin-top: 1em;
+}
+.md-typeset h3 {
+  font-size: 1.2em;
+  font-weight: 600; /* sub-section headers read better semibold */
+}
+
+/* ---- Links: underline on hover only (Vector behaviour) ----------------- */
+.md-typeset a {
+  text-decoration: none;
+}
+.md-typeset a:hover {
+  text-decoration: underline;
+}
+
+/* ---- Lists: a touch tighter -------------------------------------------- */
+.md-typeset ul li,
+.md-typeset ol li {
+  margin-bottom: 0.2em;
+}
+
+/* ---- Tables: thin borders + grey header, like Wikipedia's wikitable ---- */
+.md-typeset table:not([class]) {
+  border: 1px solid #a2a9b1;
+  font-size: 0.95em;
+}
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+  border: 1px solid #a2a9b1;
+}
+.md-typeset table:not([class]) th {
+  background: #eaecf0;
+  color: #202122;
+  font-weight: 700;
+}
+
+/* ---- Admonitions (the "no usable audio" note): calm, boxy hatnote ------ */
+.md-typeset .admonition,
+.md-typeset details {
+  border-left-width: 4px;
+  border-radius: 2px;
+  box-shadow: none;
+  font-size: 0.9em;
+}
