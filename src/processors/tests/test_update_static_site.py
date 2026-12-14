@@ -1,0 +1,111 @@
+"""StaticSiteUpdater output side — TRA-161 M1 Slice 2.
+
+The gathering (building ``MeetingContent``) is shared with the wiki and pinned by
+``test_update_wiki.py`` + the rendering-seam tests; the Markdown surface is pinned
+by ``test_markdown.py``. These tests cover what is specific to the static backend:
+where files land, that a run re-renders every meeting, and that the generated index
++ transparency pages link to pages that exist.
+"""
+
+import logging
+import os
+import tempfile
+import unittest
+
+from src.meeting_types import CITY_COUNCIL
+from src.processors.rendering.page_model import AssetLink, MeetingContent
+from src.processors.update_static_site import StaticSiteUpdater
+
+
+class _Updater(StaticSiteUpdater):
+    """A StaticSiteUpdater with ``__init__`` (Redis/MeetingType wiring) bypassed and
+    the backend-agnostic gathering stubbed, so only the output side is exercised."""
+
+    def __init__(self, docs_dir: str, keys: list[str]):
+        self.meeting_type = CITY_COUNCIL
+        self.docs_dir = docs_dir
+        self.type_slug = "city-council"
+        self.input_keys = sorted(keys)
+        self._keys = keys
+        self.logger = logging.getLogger("test-static-site")
+
+    def gather_input_dates(self):
+        return list(self._keys)
+
+    def _build_meeting_content(self, meeting_details):  # type: ignore[override]
+        key = meeting_details["key"]
+        return MeetingContent(
+            key=key,
+            display_header=self.derive_correct_date_header(key),
+            assets=[AssetLink("Video", f"https://c/{key}")],
+        )
+
+    def gather_meeting_details(self, date):  # type: ignore[override]
+        return {"key": date}
+
+
+class TestMeetingPath(unittest.TestCase):
+    def test_path_is_under_type_and_year_with_slugged_key(self):
+        u = _Updater("/docs", ["2026-05-08 07_00 PM"])
+        self.assertEqual(
+            u._meeting_path("2026-05-08 07_00 PM"),
+            os.path.join(
+                "/docs", "meetings", "city-council", "2026", "2026-05-08-07-00-pm.md"
+            ),
+        )
+
+
+class TestRenderRun(unittest.TestCase):
+    def test_process_writes_a_page_per_meeting_and_indexes_link_to_them(self):
+        keys = ["2026-05-08 07_00 PM", "2026-06-10 07_00 PM"]
+        with tempfile.TemporaryDirectory() as docs:
+            u = _Updater(docs, keys)
+            for key in u.get_most_recent_missing_dates():
+                u.process_for_date(key)
+            u.clean_up()
+
+            # One file per meeting.
+            for slug in ("2026-05-08-07-00-pm", "2026-06-10-07-00-pm"):
+                page = os.path.join(
+                    docs, "meetings", "city-council", "2026", f"{slug}.md"
+                )
+                self.assertTrue(os.path.exists(page), page)
+
+            # Year index links to each meeting file (which exists → strict-clean).
+            year_index = os.path.join(
+                docs, "meetings", "city-council", "2026", "index.md"
+            )
+            text = open(year_index, encoding="utf-8").read()
+            self.assertIn("(2026-05-08-07-00-pm.md)", text)
+            self.assertIn("(2026-06-10-07-00-pm.md)", text)
+            self.assertLess(text.index("June 10"), text.index("May 08"))  # newest first
+
+            # Type landing links to the year index.
+            type_index = os.path.join(docs, "meetings", "city-council", "index.md")
+            self.assertIn("(2026/index.md)", open(type_index, encoding="utf-8").read())
+
+    def test_write_site_pages_links_only_present_types(self):
+        with tempfile.TemporaryDirectory() as docs:
+            # Render one type so its landing page exists.
+            u = _Updater(docs, ["2026-05-08 07_00 PM"])
+            for key in u.get_most_recent_missing_dates():
+                u.process_for_date(key)
+            u.clean_up()
+
+            # Stub the transparency gather so no Redis is needed.
+            from src.processors.rendering.page_model import TransparencyContent
+
+            u.gather_transparency_content = lambda: TransparencyContent()  # type: ignore[method-assign]
+            u.write_site_pages()
+
+            meetings_index = open(
+                os.path.join(docs, "meetings", "index.md"), encoding="utf-8"
+            ).read()
+            self.assertIn("(city-council/index.md)", meetings_index)
+            # A configured-but-unrendered type is not linked (no broken link).
+            self.assertNotIn("planning-commission/index.md", meetings_index)
+            self.assertTrue(os.path.exists(os.path.join(docs, "transparency.md")))
+
+
+if __name__ == "__main__":
+    unittest.main()

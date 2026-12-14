@@ -17,6 +17,10 @@ LEGACY_SUMMARY_KEY = "legacy_summary"
 VIDEO_UPLOADED_KEY = "video_uploaded"
 TRANSCRIPT_UPLOADED_KEY = "transcript_uploaded"
 WIKI_UPDATED_KEY = "wiki_updated"
+# Static-site (Zensical) meeting pages rendered to the publisher-owned subtree
+# (TRA-161 M1). The static backend is a pure re-render of the on-disk store, so
+# this ledger is advisory only — the updater re-emits every meeting each run.
+STATIC_SITE_UPDATED_KEY = "static_site_updated"
 # Summary PDF rendered, uploaded to Drive, and its link posted to Discord (TRA-194).
 SUMMARY_PDF_SHARED_KEY = "summary_pdf_shared"
 COMPLETED_KEY = "completed"

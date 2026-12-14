@@ -1,0 +1,9 @@
+# The generated per-type meeting tree is publisher-owned and re-rendered from the
+# canonical on-disk store every run, so it is not committed here. The two top-level
+# generated pages (meetings/index.md, transparency.md) ARE committed as empty-state
+# seeds so `mkdocs build --strict` works on a fresh checkout before any render; the
+# publisher overwrites them in place.
+docs/meetings/*/
+
+# MkDocs build output.
+site/

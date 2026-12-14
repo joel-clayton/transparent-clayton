@@ -23,6 +23,7 @@ PUBLISHING = {
     "src.tasks.upload_meeting_transcript",
     "src.tasks.upload_meeting_docs",
     "src.tasks.update_meeting_wiki",
+    "src.tasks.update_meeting_static_site",
 }
 
 
@@ -122,6 +123,7 @@ class TestBuildWorkflow(unittest.TestCase):
                 "src.tasks.summarize_meeting",
                 "src.tasks.enrich_meeting",
                 "src.tasks.update_meeting_wiki",
+                "src.tasks.update_meeting_static_site",
                 "src.tasks.notify_success",
             ],
         )
@@ -131,9 +133,10 @@ class TestBuildWorkflow(unittest.TestCase):
         # online" link/QR resolves), before notify_success.
         names = _stage_names(disabled=set(), summary_pdf_enabled=True)
         self.assertEqual(
-            names[-3:],
+            names[-4:],
             [
                 "src.tasks.update_meeting_wiki",
+                "src.tasks.update_meeting_static_site",
                 "src.tasks.publish_meeting_summary_pdf",
                 "src.tasks.notify_success",
             ],

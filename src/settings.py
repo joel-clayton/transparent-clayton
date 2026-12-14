@@ -62,6 +62,22 @@ DOCUMENTS_DIR = os.path.join(STORAGE_ROOT, "Documents") + os.sep
 # the disk-only install still produces them.
 PDFS_DIR = os.path.join(STORAGE_ROOT, "SummaryPDFs") + os.sep
 
+# --- Zensical static site (TRA-161 M1) ---------------------------------------
+# The MkDocs/Zensical project the ZensicalPublisher renders into. M1 is offline
+# (no Cloudflare, no content repo yet): the committed project scaffolding — the
+# templated ``mkdocs.yml`` and the authored ``docs/index.md`` — lives in the repo
+# at ``clayton_site/``, and the publisher writes its generated meeting subtree
+# under ``clayton_site/docs/`` (git-ignored, data). M2 points STATIC_SITE_DIR at a
+# cloned per-city content repo instead. ``docs_dir`` in mkdocs.yml is ``docs``, so
+# ``cd clayton_site && mkdocs build --strict`` builds what the publisher wrote.
+STATIC_SITE_DIR = os.environ.get(
+    "STATIC_SITE_DIR",
+    os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "clayton_site"
+    ),
+)
+STATIC_SITE_DOCS_DIR = os.path.join(STATIC_SITE_DIR, "docs")
+
 # Local Ollama server + the model built from Modelfile-Summarizer, for LLM meeting
 # summaries (TRA-176). Env-overridable so another deployment can point elsewhere.
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
