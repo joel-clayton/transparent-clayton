@@ -20,6 +20,11 @@ use_directory_urls: true
 
 theme:
   name: material
+  # Use the system font stack instead of fetching Roboto from Google Fonts: the
+  # Wikipedia look is built on system serif/sans (see docs/stylesheets), so the
+  # web font was dead weight, and dropping it keeps the built site self-contained
+  # (no external request — faster, offline-friendly, and simpler to deploy).
+  font: false
   features:
     - navigation.instant
     - navigation.tracking
@@ -43,6 +48,13 @@ markdown_extensions:
   - admonition
   - toc:
       permalink: true
+
+# Presentation-only overrides: a Wikipedia-inspired reading look (serif headings
+# with the signature underline rule, dense sans-serif body, flat light chrome,
+# classic blue links). Layered over the theme at build time; the pipeline's
+# Markdown is unaffected.
+extra_css:
+  - stylesheets/wikipedia.css
 
 plugins:
   - search

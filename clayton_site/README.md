@@ -9,6 +9,12 @@ MkDocs/Zensical builds it into a static site.
 
 - `mkdocs.yml` — Material for MkDocs config (Zensical-compatible). `nav` is omitted
   so navigation is auto-generated from the file tree.
+- `docs/stylesheets/wikipedia.css` — presentation-only overrides giving a
+  Wikipedia-inspired look (serif headings with the underline rule, dense
+  sans-serif body, flat light chrome, classic blue links); wired via `extra_css`
+  in `mkdocs.yml`. It is built on Material's classes and CSS custom properties
+  (`.md-*`, `--md-*`, `data-md-color-scheme`); Zensical targets Material
+  compatibility, so it should largely carry over, but re-verify after migration.
 - `docs/index.md` — the authored home page. **Hand-edited; the publisher never
   writes it** (and never writes outside `docs/meetings/**` + `docs/transparency.md`).
 - `docs/meetings/**` — generated: one page per meeting at
