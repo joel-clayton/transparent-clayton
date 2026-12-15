@@ -62,20 +62,22 @@ DOCUMENTS_DIR = os.path.join(STORAGE_ROOT, "Documents") + os.sep
 # the disk-only install still produces them.
 PDFS_DIR = os.path.join(STORAGE_ROOT, "SummaryPDFs") + os.sep
 
-# --- Zensical content repo + static site (TRA-161 M1/M2) ---------------------
-# The MkDocs/Zensical project the ZensicalPublisher renders into. M1 is offline:
-# the committed scaffolding (templated ``mkdocs.yml`` + authored ``docs/index.md``)
-# lives in the repo at ``clayton_site/`` and the publisher writes its generated
-# subtree under ``clayton_site/docs/`` with no git involved.
+# --- Static-site content repo (TRA-161 M2) -----------------------------------
+# The ZensicalPublisher re-renders the canonical on-disk store into a Markdown tree.
+# The MkDocs project that turns that Markdown into the published site — ``mkdocs.yml``,
+# the theme, and the authored pages — lives in a separate per-city **content repo**
+# (Clayton: ``Local-Transparency/clayton-ca``), whose Cloudflare Workers Builds
+# integration builds and deploys on every push. The pipeline only produces Markdown;
+# it never builds the site.
 #
-# M2 points the publisher at a local working clone of a per-city **content repo**:
-# set CONTENT_REPO_REMOTE (any URL git can push to — an HTTPS token URL or an SSH
-# deploy key provisioned in Slice B; tests use a local bare repo). When it is set,
-# the publisher clones/pulls that repo into CONTENT_REPO_DIR, renders into its
-# ``docs/``, prunes pages it generated in prior cycles but not this one (via a
-# committed manifest), and commits + pushes the whole cycle in one commit — a
-# commit there triggers the Cloudflare build/deploy. Leaving CONTENT_REPO_REMOTE
-# empty keeps the M1 offline behavior exactly (no manifest, no git).
+# Point the publisher at that repo with CONTENT_REPO_REMOTE (any URL git can push to
+# — an HTTPS token URL or an SSH deploy key with write access; tests use a local bare
+# repo). When it is set, the publisher clones/pulls the repo into CONTENT_REPO_DIR,
+# renders into its ``docs/``, prunes pages it generated in prior cycles but not this
+# one (via a committed manifest), and commits + pushes the whole cycle in one commit —
+# that push triggers the Cloudflare build/deploy. Leaving CONTENT_REPO_REMOTE empty
+# keeps the offline behavior (no manifest, no git): the publisher just writes the
+# Markdown tree into CONTENT_REPO_DIR for local inspection.
 CONTENT_REPO_REMOTE = os.environ.get("CONTENT_REPO_REMOTE", "").strip()
 CONTENT_REPO_BRANCH = os.environ.get("CONTENT_REPO_BRANCH", "main").strip()
 # Local working clone the pipeline renders into; defaults beside the storage root
@@ -92,17 +94,11 @@ CONTENT_REPO_AUTHOR_EMAIL = os.environ.get(
     "CONTENT_REPO_AUTHOR_EMAIL", "pipeline@transparent-clayton.com"
 )
 
-# Render target: the content-repo clone when a remote is configured (M2), else the
-# in-repo ``clayton_site/`` scaffold (M1). ``docs_dir`` in mkdocs.yml is ``docs``,
-# so ``mkdocs build --strict`` from STATIC_SITE_DIR builds what the publisher wrote.
-STATIC_SITE_DIR = os.environ.get(
-    "STATIC_SITE_DIR",
-    CONTENT_REPO_DIR
-    if CONTENT_REPO_REMOTE
-    else os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "clayton_site"
-    ),
-)
+# Render target: the content-repo clone when a remote is configured, else a plain
+# local output dir (CONTENT_REPO_DIR, under the storage root). Either way the
+# publisher writes its generated subtree under ``<dir>/docs``; turning that Markdown
+# into a site is the content repo's job (Cloudflare), not the pipeline's.
+STATIC_SITE_DIR = os.environ.get("STATIC_SITE_DIR", CONTENT_REPO_DIR)
 STATIC_SITE_DOCS_DIR = os.path.join(STATIC_SITE_DIR, "docs")
 
 # Local Ollama server + the model built from Modelfile-Summarizer, for LLM meeting
