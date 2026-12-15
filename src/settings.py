@@ -94,11 +94,20 @@ CONTENT_REPO_AUTHOR_EMAIL = os.environ.get(
     "CONTENT_REPO_AUTHOR_EMAIL", "pipeline@transparent-clayton.com"
 )
 
-# Render target: the content-repo clone when a remote is configured, else a plain
-# local output dir (CONTENT_REPO_DIR, under the storage root). Either way the
-# publisher writes its generated subtree under ``<dir>/docs``; turning that Markdown
-# into a site is the content repo's job (Cloudflare), not the pipeline's.
-STATIC_SITE_DIR = os.environ.get("STATIC_SITE_DIR", CONTENT_REPO_DIR)
+# Render target: the content-repo clone (CONTENT_REPO_DIR) when a remote is
+# configured, else a *separate* plain local output dir for inspection. These are
+# kept distinct on purpose: ``ensure_clone`` clones into CONTENT_REPO_DIR, and
+# ``git clone`` refuses a non-empty target — so if an offline run had written its
+# Markdown into CONTENT_REPO_DIR, later setting CONTENT_REPO_REMOTE would break the
+# first clone. Either way the publisher writes its generated subtree under
+# ``<dir>/docs``; turning that Markdown into a site is the content repo's job
+# (Cloudflare), not the pipeline's.
+STATIC_SITE_DIR = os.environ.get(
+    "STATIC_SITE_DIR",
+    CONTENT_REPO_DIR
+    if CONTENT_REPO_REMOTE
+    else os.path.join(STORAGE_ROOT, "static_site"),
+)
 STATIC_SITE_DOCS_DIR = os.path.join(STATIC_SITE_DIR, "docs")
 
 # Local Ollama server + the model built from Modelfile-Summarizer, for LLM meeting
