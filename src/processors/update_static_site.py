@@ -16,8 +16,10 @@ disk rather than wikitext pushed to pywikibot.
 import os
 from typing import List, Tuple
 
-from src.constants import STATIC_SITE_UPDATED_KEY
-from src.processors.meeting_publisher import MeetingPublisher
+from celery_app import r
+
+from src.constants import DETAIL_KEY, STATIC_SITE_UPDATED_KEY
+from src.processors.meeting_publisher import MeetingPublisher, _decode
 from src.processors.rendering.markdown import (
     meeting_rel_path,
     render_meetings_index,
@@ -82,11 +84,29 @@ class StaticSiteUpdater(MeetingPublisher):
 
     # --- per-meeting output --------------------------------------------------
 
+    def _detail_keys(self) -> set[str]:
+        fields = r.hkeys(self.meeting_type.redis_key(DETAIL_KEY)) or []
+        return {_decode(field) for field in fields}
+
     def get_most_recent_missing_dates(self) -> List[str]:
-        """Every meeting on disk, not just unseen ones: the static site is a full
+        """Every renderable meeting, not just unseen ones: the static site is a full
         re-render. Sets ``input_keys`` (the date-header disambiguation and the index
-        pages both need the whole run's keys)."""
-        self.input_keys = sorted(self.gather_input_dates())
+        pages both need the whole run's keys).
+
+        With no floor, the disk also yields transcripts that never got a detail
+        record (legacy date-only files, duplicates keyed by video start time).
+        They cannot be rendered, so they are left out here: otherwise each fails
+        every run, and the indexes would link to pages that don't exist."""
+        keys = sorted(self.gather_input_dates())
+        known = self._detail_keys()
+        orphans = [key for key in keys if key not in known]
+        if orphans:
+            self.logger.warning(
+                "Skipping %d key(s) with no meeting details: %s",
+                len(orphans),
+                ", ".join(orphans),
+            )
+        self.input_keys = [key for key in keys if key in known]
         return list(self.input_keys)
 
     def process_for_date(self, date: str) -> None:
