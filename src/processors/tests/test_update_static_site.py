@@ -21,7 +21,8 @@ class _Updater(StaticSiteUpdater):
     """A StaticSiteUpdater with ``__init__`` (Redis/MeetingType wiring) bypassed and
     the backend-agnostic gathering stubbed, so only the output side is exercised."""
 
-    def __init__(self, docs_dir: str, keys: list[str]):
+    def __init__(self, docs_dir: str, keys: list[str], orphans: list[str] = []):
+        self._orphans = orphans
         self.meeting_type = CITY_COUNCIL
         self.docs_dir = docs_dir
         self.type_slug = "city-council"
@@ -31,7 +32,10 @@ class _Updater(StaticSiteUpdater):
         self.written_paths: set[str] = set()
 
     def gather_input_dates(self):
-        return list(self._keys)
+        return list(self._keys) + list(self._orphans)
+
+    def _detail_keys(self):
+        return set(self._keys)
 
     def _build_meeting_content(self, meeting_details):  # type: ignore[override]
         key = meeting_details["key"]
@@ -92,6 +96,23 @@ class TestRenderRun(unittest.TestCase):
             )
             self.assertIn("meetings/city-council/2026/index.md", u.written_paths)
             self.assertIn("meetings/city-council/index.md", u.written_paths)
+
+    def test_keys_without_meeting_details_are_neither_rendered_nor_indexed(self):
+        # A date-only orphan used to crash clean_up; a datetime one got a dead link.
+        orphans = ["2021-11-21", "2026-05-05 06_51 PM"]
+        with tempfile.TemporaryDirectory() as docs:
+            u = _Updater(docs, ["2026-05-05 07_00 PM"], orphans)
+            with self.assertLogs("test-static-site", "WARNING"):
+                self.assertEqual(
+                    u.get_most_recent_missing_dates(), ["2026-05-05 07_00 PM"]
+                )
+            u.process_for_date("2026-05-05 07_00 PM")
+            u.clean_up()
+
+            type_dir = os.path.join(docs, "meetings", "city-council")
+            self.assertFalse(os.path.exists(os.path.join(type_dir, "2021")))
+            with open(os.path.join(type_dir, "2026", "index.md")) as handle:
+                self.assertNotIn("06-51", handle.read())
 
     def test_write_site_pages_links_only_present_types(self):
         with tempfile.TemporaryDirectory() as docs:
