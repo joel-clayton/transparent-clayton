@@ -20,9 +20,21 @@ a second run with no data change pushes nothing.
 from __future__ import annotations
 
 import logging
+import re
 
 from src import settings
 from src.publishers.registry import ZensicalPublisher
+
+
+def _redact(remote: str) -> str:
+    """Strip any ``user:token@`` userinfo from an HTTPS remote before it is logged.
+
+    ``CONTENT_REPO_REMOTE`` may be an HTTPS token URL
+    (``https://x-access-token:<token>@github.com/org/repo.git``), so logging it
+    verbatim would leak a write-capable token into the pipeline logs. SSH remotes
+    (``git@host:path``) carry no secret and pass through unchanged.
+    """
+    return re.sub(r"(https?://)[^@/]+@", r"\1", remote)
 
 
 def main() -> None:
@@ -33,8 +45,9 @@ def main() -> None:
     log = logging.getLogger("run_static_site_once")
 
     publisher = ZensicalPublisher()
-    remote = settings.CONTENT_REPO_REMOTE or "(none — offline, local render only)"
-    log.info("Static-site publisher — content repo: %s", remote)
+    remote = settings.CONTENT_REPO_REMOTE
+    display = _redact(remote) if remote else "(none — offline, local render only)"
+    log.info("Static-site publisher — content repo: %s", display)
     log.info(
         "destination %r in the scheduled chain: %s",
         publisher.destination,
