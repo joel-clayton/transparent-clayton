@@ -108,12 +108,31 @@ def _ai_summary_body(content: MeetingContent) -> str:
 # --- page renderers ----------------------------------------------------------
 
 
-def _front_matter(title: str) -> str:
+def _yaml_dq(text: str) -> str:
+    """Escape ``text`` for a double-quoted YAML scalar."""
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _front_matter(title: str, tags: List[str] | None = None) -> str:
     """A minimal YAML front-matter block. The title drives the page ``<h1>`` and the
-    nav label, so it is not repeated as a Markdown heading in the body."""
-    # Double-quote and escape so a title with a colon or quote stays valid YAML.
-    safe = title.replace("\\", "\\\\").replace('"', '\\"')
-    return f'---\ntitle: "{safe}"\n---\n'
+    nav label, so it is not repeated as a Markdown heading in the body. ``tags``, when
+    given, feeds Material's ``tags`` plugin (the tags index at ``/tags/``); omitting it
+    leaves the page untagged (index/transparency pages carry no tags)."""
+    lines = [f'title: "{_yaml_dq(title)}"']
+    if tags:
+        lines.append("tags:")
+        lines.extend(f'  - "{_yaml_dq(tag)}"' for tag in tags)
+    return "---\n" + "\n".join(lines) + "\n---\n"
+
+
+def _meeting_tags(key: str, type_display: str) -> List[str]:
+    """The tag set for a meeting page: its type, and its year when the key starts
+    with a four-digit year (every CivicClerk key does — ``YYYY-MM-DD ...``)."""
+    tags = [type_display]
+    year = key[:4]
+    if year.isdigit():
+        tags.append(year)
+    return tags
 
 
 def render_meeting_page(content: MeetingContent, *, type_display: str) -> str:
@@ -126,7 +145,8 @@ def render_meeting_page(content: MeetingContent, *, type_display: str) -> str:
     exists.
     """
     title = f"{type_display} — {content.display_header}"
-    parts: List[str] = [_front_matter(title), f"# {escape_inline(title)}\n"]
+    tags = _meeting_tags(content.key, type_display)
+    parts: List[str] = [_front_matter(title, tags), f"# {escape_inline(title)}\n"]
 
     if content.show_name and content.meeting_name:
         parts.append(f"**{escape_inline(content.meeting_name)}**\n")

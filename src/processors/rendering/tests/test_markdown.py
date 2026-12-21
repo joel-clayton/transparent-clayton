@@ -154,6 +154,32 @@ class TestRenderMeetingPage(unittest.TestCase):
         )
         self.assertIn("**Town Hall**", page)
 
+    def test_meeting_page_is_tagged_with_type_and_year(self):
+        page = render_meeting_page(self._content(), type_display="City Council")
+        self.assertIn("tags:", page)
+        self.assertIn('  - "City Council"', page)
+        self.assertIn('  - "2026"', page)
+
+    def test_cancelled_meeting_still_tagged(self):
+        page = render_meeting_page(
+            MeetingContent(
+                key="2026-08-11 07_00 PM",
+                display_header="August 11, 2026",
+                cancelled=True,
+                assets=[AssetLink("Notice of Cancelation", "https://c/n.pdf")],
+            ),
+            type_display="Planning Commission",
+        )
+        self.assertIn('  - "Planning Commission"', page)
+        self.assertIn('  - "2026"', page)
+
+    def test_index_pages_have_no_tags(self):
+        self.assertNotIn(
+            "tags:", render_year_index("City Council", "2026", [("May 8", "x.md")])
+        )
+        self.assertNotIn("tags:", render_type_index("City Council", []))
+        self.assertNotIn("tags:", render_meetings_index([]))
+
 
 class TestRenderIndexPages(unittest.TestCase):
     def test_year_index_links_meetings_newest_first(self):
