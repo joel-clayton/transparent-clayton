@@ -303,6 +303,84 @@ class TestZensicalPublisherContentRepoCycle(unittest.TestCase):
                 head2 = _git(clone, "rev-parse", "HEAD")
             self.assertEqual(head1, head2)  # no second commit
 
+    def test_renamed_and_reclassified_meetings_leave_no_orphans(self):
+        """Reconcile: a meeting that is renamed (key change) or reclassified (moves
+        to another type directory) has its old page pruned and the new one written,
+        emptied directories go, and authored files in the same tree survive."""
+        with tempfile.TemporaryDirectory() as tmp:
+            remote = _make_remote(
+                tmp,
+                seed={
+                    "docs/index.md": "# Authored home\n",
+                    "docs/meetings/city-council/2026/notes.md": "authored\n",
+                },
+            )
+            clone = os.path.join(tmp, "clone")
+            with (
+                patch.object(settings, "CONTENT_REPO_REMOTE", remote),
+                patch.object(settings, "CONTENT_REPO_DIR", clone),
+                patch.object(settings, "CONTENT_REPO_BRANCH", "main"),
+                patch.object(
+                    settings, "STATIC_SITE_DOCS_DIR", os.path.join(clone, "docs")
+                ),
+            ):
+                _StubPublisher(
+                    {
+                        "meetings/city-council/2026/a.md": "A\n",
+                        "meetings/city-council/2026/b.md": "B\n",
+                        "meetings/city-council/2026/index.md": "YR\n",
+                        "meetings/special-meeting/2026/index.md": "SP\n",
+                        "meetings/special-meeting/2026/c.md": "C\n",
+                    }
+                ).run()
+                # a: renamed (date corrected); b: reclassified to planning
+                # commission; the special-meeting type vanishes entirely.
+                _StubPublisher(
+                    {
+                        "meetings/city-council/2026/a-fixed.md": "A\n",
+                        "meetings/city-council/2026/index.md": "YR2\n",
+                        "meetings/planning-commission/2026/b.md": "B\n",
+                        "meetings/planning-commission/2026/index.md": "PC\n",
+                    }
+                ).run()
+
+                docs = os.path.join(_verify_tree(tmp, remote), "docs")
+                present = {
+                    os.path.relpath(os.path.join(root, f), docs).replace(os.sep, "/")
+                    for root, _, files in os.walk(docs)
+                    for f in files
+                }
+                self.assertEqual(
+                    present,
+                    {
+                        "index.md",
+                        "meetings/city-council/2026/notes.md",  # authored
+                        "meetings/city-council/2026/a-fixed.md",
+                        "meetings/city-council/2026/index.md",
+                        "meetings/planning-commission/2026/b.md",
+                        "meetings/planning-commission/2026/index.md",
+                    },
+                )
+                self.assertFalse(
+                    os.path.exists(os.path.join(docs, "meetings/special-meeting"))
+                )
+
+
+class TestReconcileIsStaticOnly(unittest.TestCase):
+    def test_static_destination_has_no_wiki_audit_machinery(self):
+        """Wiki refresh/stale-section handling (WikiUpdater._refresh_upgraded_meetings
+        in update_wiki.py) must not be reachable from the static destination."""
+        from src.processors.update_static_site import StaticSiteUpdater
+        from src.processors.update_wiki import WikiUpdater
+        from src.publishers.registry import PUBLISHERS
+
+        self.assertIs(
+            PUBLISHERS["update_static_site"].processor_class, StaticSiteUpdater
+        )
+        self.assertFalse(issubclass(StaticSiteUpdater, WikiUpdater))
+        self.assertFalse(hasattr(StaticSiteUpdater, "_refresh_upgraded_meetings"))
+        self.assertFalse(StaticSiteUpdater.applies_floor)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -119,6 +119,19 @@ stack's successor, not a different approach.
   city's content repo (Cloudflare builds/deploys on commit).
 - **`reconcile`**: the wiki destination becomes "is the site a current render of
   the data" — mostly "rebuild" rather than stale-link auditing.
+- **Reconcile model (implemented, TRA-228)**: the static destination is
+  "rebuild to match data", not stale-link auditing. `StaticSiteUpdater`
+  (`update_static_site.py`) sets `applies_floor = False` and returns every
+  renderable meeting each run, so the whole site is re-rendered. In
+  `ZensicalPublisher.run` (`src/publishers/registry.py`), `prune_stale_generated`
+  (`src/publishers/content_repo.py`) then deletes pages listed in
+  `.generated-manifest.json` from the prior cycle that were not regenerated, and
+  rewrites the manifest. So removed, renamed, or reclassified meetings drop their
+  old page and gain the new one; authored (non-manifest) files are never touched.
+  The wiki's refresh/stale-section handling (`WikiUpdater._refresh_upgraded_meetings`
+  in `update_wiki.py`) is wiki-only and never runs for `static_site`; broken
+  links are instead prevented by indexing only pages that exist. Covered by
+  `src/publishers/tests/test_content_repo.py`.
 - **Per-city config**: a templated `mkdocs.yml` + Material theme per city,
   provisioned alongside the content repo (Zensical builds Material projects from
   the same `mkdocs.yml`).
