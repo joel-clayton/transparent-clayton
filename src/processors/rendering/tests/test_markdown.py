@@ -161,6 +161,20 @@ class TestRenderMeetingPage(unittest.TestCase):
         self.assertIn('  - "City Council"', page)
         self.assertIn('  - "2026"', page)
 
+    def test_meeting_date_front_matter_valid_yaml_or_omitted(self):
+        import yaml
+
+        page = render_meeting_page(self._content(), type_display="City Council")
+        meta = yaml.safe_load(page.split("---\n")[1])
+        self.assertEqual(str(meta["date"]), "2026-05-08")
+        self.assertIn("date: 2026-05-08\n", page)
+        self.assertEqual(meta["tags"], ["City Council", "2026"])
+        for key in ["legacy", "2026-13-45 01_00 PM", "", "2026-5-8"]:
+            page = render_meeting_page(self._content(key=key), type_display="General")
+            self.assertNotIn("date:", page, key)
+            yaml.safe_load(page.split("---\n")[1])
+        self.assertNotIn("date:", render_meetings_index([]))
+
     def test_cancelled_meeting_still_tagged(self):
         page = render_meeting_page(
             MeetingContent(
