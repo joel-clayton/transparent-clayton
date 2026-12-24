@@ -15,6 +15,7 @@ each rendered string is written.
 
 from __future__ import annotations
 
+import datetime
 import re
 from typing import List, Tuple
 
@@ -113,12 +114,17 @@ def _yaml_dq(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def _front_matter(title: str, tags: List[str] | None = None) -> str:
+def _front_matter(
+    title: str, tags: List[str] | None = None, date: str | None = None
+) -> str:
     """A minimal YAML front-matter block. The title drives the page ``<h1>`` and the
     nav label, so it is not repeated as a Markdown heading in the body. ``tags``, when
     given, feeds Material's ``tags`` plugin (the tags index at ``/tags/``); omitting it
-    leaves the page untagged (index/transparency pages carry no tags)."""
+    leaves the page untagged (index/transparency pages carry no tags). ``date`` (ISO
+    ``YYYY-MM-DD``), when given, is what mkdocs-rss-plugin reads for the feed."""
     lines = [f'title: "{_yaml_dq(title)}"']
+    if date:
+        lines.append(f"date: {date}")
     if tags:
         lines.append("tags:")
         lines.extend(f'  - "{_yaml_dq(tag)}"' for tag in tags)
@@ -143,6 +149,14 @@ def _meeting_tags(
     return tags
 
 
+def _meeting_date(key: str) -> str | None:
+    """The ISO date from a key's leading ``YYYY-MM-DD``, or None if absent/invalid."""
+    try:
+        return datetime.date.fromisoformat(key[:10]).isoformat()
+    except ValueError:
+        return None
+
+
 def render_meeting_page(content: MeetingContent, *, type_display: str) -> str:
     """Render one meeting as a standalone Markdown page.
 
@@ -154,7 +168,10 @@ def render_meeting_page(content: MeetingContent, *, type_display: str) -> str:
     """
     title = f"{type_display} — {content.display_header}"
     tags = _meeting_tags(content.key, type_display, content.keywords)
-    parts: List[str] = [_front_matter(title, tags), f"# {escape_inline(title)}\n"]
+    parts: List[str] = [
+        _front_matter(title, tags, _meeting_date(content.key)),
+        f"# {escape_inline(title)}\n",
+    ]
 
     if content.show_name and content.meeting_name:
         parts.append(f"**{escape_inline(content.meeting_name)}**\n")
