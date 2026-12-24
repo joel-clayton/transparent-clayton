@@ -22,6 +22,7 @@ from src.processors.rendering.page_model import (
     AssetLink,
     MeetingContent,
     TransparencyContent,
+    aggregate_keywords,
 )
 
 
@@ -224,6 +225,50 @@ class TestRenderTransparencyPage(unittest.TestCase):
     def test_empty_shows_all_good_message(self):
         page = render_transparency_page(TransparencyContent())
         self.assertIn("currently has materials", page)
+
+
+class TestKeywordTags(unittest.TestCase):
+    def test_aggregate_dedupes_ranks_caps_and_drops_junk(self):
+        sections = [
+            {"keywords": ["Zoning", " zoning ", "Budget", "", None, "x" * 200]},
+            {"keywords": ["budget", "Parks", "Zoning"]},
+            {"keywords": "not-a-list"},
+            "not-a-dict",
+        ]
+        self.assertEqual(aggregate_keywords(sections), ["Zoning", "Budget", "Parks"])
+        many = [{"keywords": [f"k{i}" for i in range(20)]}]
+        self.assertEqual(len(aggregate_keywords(many)), 8)
+        self.assertEqual(len(aggregate_keywords(many, limit=3)), 3)
+        self.assertEqual(aggregate_keywords(None), [])
+        self.assertEqual(aggregate_keywords({"a": 1}), [])
+
+    def test_keywords_follow_type_and_year_with_yaml_quoting(self):
+        page = render_meeting_page(
+            MeetingContent(
+                key="2026-05-08 07_00 PM",
+                display_header="May 8, 2026",
+                keywords=["Zoning", 'The "Grove": a\\b', "2026", "city council"],
+            ),
+            type_display="City Council",
+        )
+        tags = [ln for ln in page.splitlines() if ln.startswith("  - ")]
+        self.assertEqual(
+            tags,
+            [
+                '  - "City Council"',
+                '  - "2026"',
+                '  - "Zoning"',
+                '  - "The \\"Grove\\": a\\\\b"',
+            ],
+        )
+
+    def test_no_keywords_degrades_to_type_and_year(self):
+        page = render_meeting_page(
+            MeetingContent(key="2026-05-08", display_header="May 8, 2026"),
+            type_display="City Council",
+        )
+        tags = [ln for ln in page.splitlines() if ln.startswith("  - ")]
+        self.assertEqual(tags, ['  - "City Council"', '  - "2026"'])
 
 
 if __name__ == "__main__":

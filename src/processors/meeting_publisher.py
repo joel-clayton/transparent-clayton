@@ -30,8 +30,10 @@ from src.constants import (
     NO_AUDIO_KEY,
 )
 from src.processors.process import Processor
+from src.processors.rag_index import SECTIONS_SUFFIX
 from src.processors.rendering.page_model import (
     MeetingContent,
+    aggregate_keywords,
     TransparencyContent,
     build_asset_links,
 )
@@ -247,7 +249,25 @@ class MeetingPublisher(Processor):
             summary_text=summary_text,
             summary_is_markdown=summary_is_markdown,
             transcript_link=transcript_link,
+            keywords=self._keywords_for_key(key) if transcript_link else [],
         )
+
+    def _keywords_for_key(self, key: str) -> List[str]:
+        """Keyword tags from the meeting's ``.sections.json`` sidecar (written next
+        to its summary ``.md`` by the section engine). Missing or unreadable data
+        yields ``[]``; never raises."""
+        try:
+            md_name = self.meeting_type.file_template.format(key, ".md")
+            path = resolve_existing_file(
+                SUMMARIES_DIR,
+                self.meeting_type.disk_bucket,
+                md_name[: -len(".md")] + SECTIONS_SUFFIX,
+            )
+            with open(path, encoding="utf-8") as handle:
+                payload = json.load(handle)
+            return aggregate_keywords(payload.get("sections"))
+        except Exception:
+            return []
 
     def _summary_source(self, key: str) -> tuple[str, bool] | None:
         """The meeting's on-disk summary as ``(raw_text, is_markdown)`` — a new ``.md``

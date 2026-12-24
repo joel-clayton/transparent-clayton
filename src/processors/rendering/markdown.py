@@ -125,13 +125,21 @@ def _front_matter(title: str, tags: List[str] | None = None) -> str:
     return "---\n" + "\n".join(lines) + "\n---\n"
 
 
-def _meeting_tags(key: str, type_display: str) -> List[str]:
-    """The tag set for a meeting page: its type, and its year when the key starts
-    with a four-digit year (every CivicClerk key does — ``YYYY-MM-DD ...``)."""
+def _meeting_tags(
+    key: str, type_display: str, keywords: List[str] | None = None
+) -> List[str]:
+    """The tag set for a meeting page: its type, its year when the key starts
+    with a four-digit year (every CivicClerk key does — ``YYYY-MM-DD ...``), then
+    any LLM keyword tags (deduped against the earlier tags)."""
     tags = [type_display]
     year = key[:4]
     if year.isdigit():
         tags.append(year)
+    seen = {t.casefold() for t in tags}
+    for kw in keywords or []:
+        if kw.casefold() not in seen:
+            seen.add(kw.casefold())
+            tags.append(kw)
     return tags
 
 
@@ -145,7 +153,7 @@ def render_meeting_page(content: MeetingContent, *, type_display: str) -> str:
     exists.
     """
     title = f"{type_display} — {content.display_header}"
-    tags = _meeting_tags(content.key, type_display)
+    tags = _meeting_tags(content.key, type_display, content.keywords)
     parts: List[str] = [_front_matter(title, tags), f"# {escape_inline(title)}\n"]
 
     if content.show_name and content.meeting_name:

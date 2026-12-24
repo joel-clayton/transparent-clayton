@@ -54,6 +54,7 @@ class MeetingContent:
     summary_text: str | None = None
     summary_is_markdown: bool = False
     transcript_link: str | None = None
+    keywords: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -63,6 +64,38 @@ class TransparencyContent:
 
     entries: List[Tuple[str, str]] = field(default_factory=list)
     no_audio_entries: List[Tuple[str, str]] = field(default_factory=list)
+
+
+MAX_KEYWORD_TAGS = 8
+MAX_KEYWORD_LENGTH = 40
+
+
+def aggregate_keywords(sections: Any, limit: int = MAX_KEYWORD_TAGS) -> List[str]:
+    """Per-meeting keyword set from section dicts (``{"keywords": [...]}``).
+
+    Whitespace-normalized, case-folded for dedupe (first-seen display form kept),
+    empties / non-strings / overlong junk dropped, ranked by how many sections use
+    the keyword (ties keep first-seen order), capped at ``limit``. Never raises on
+    malformed input."""
+    if not isinstance(sections, list):
+        return []
+    counts: dict[str, int] = {}
+    display: dict[str, str] = {}
+    for section in sections:
+        kws = section.get("keywords") if isinstance(section, dict) else None
+        if not isinstance(kws, list):
+            continue
+        for kw in kws:
+            if not isinstance(kw, str):
+                continue
+            text = " ".join(kw.split())
+            if not text or len(text) > MAX_KEYWORD_LENGTH:
+                continue
+            folded = text.casefold()
+            display.setdefault(folded, text)
+            counts[folded] = counts.get(folded, 0) + 1
+    ranked = sorted(counts, key=lambda k: -counts[k])  # stable: ties first-seen
+    return [display[k] for k in ranked[:limit]]
 
 
 def humanize_meeting_key(key: str) -> str:

@@ -11,6 +11,7 @@ import logging
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from src.meeting_types import CITY_COUNCIL
 from src.processors.rendering.page_model import AssetLink, MeetingContent
@@ -135,6 +136,31 @@ class TestRenderRun(unittest.TestCase):
             # A configured-but-unrendered type is not linked (no broken link).
             self.assertNotIn("planning-commission/index.md", meetings_index)
             self.assertTrue(os.path.exists(os.path.join(docs, "transparency.md")))
+
+
+class TestKeywordsForKey(unittest.TestCase):
+    """The publisher reads keywords from the ``.sections.json`` sidecar; missing or
+    corrupt data degrades to ``[]``."""
+
+    def _read(self, sidecar: str | None) -> list[str]:
+        u = _Updater("/docs", [])
+        with tempfile.TemporaryDirectory() as root:
+            bucket = os.path.join(root, CITY_COUNCIL.disk_bucket)
+            os.makedirs(bucket)
+            if sidecar is not None:
+                name = CITY_COUNCIL.file_template.format("2026-05-08", ".md")
+                path = os.path.join(bucket, name[:-3] + ".sections.json")
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(sidecar)
+            with patch("src.processors.meeting_publisher.SUMMARIES_DIR", root):
+                return u._keywords_for_key("2026-05-08")
+
+    def test_reads_sidecar_and_degrades_when_missing_or_corrupt(self):
+        good = '{"sections": [{"keywords": ["Zoning", "zoning"]}, {"keywords": ["Budget"]}]}'
+        self.assertEqual(self._read(good), ["Zoning", "Budget"])
+        self.assertEqual(self._read(None), [])
+        self.assertEqual(self._read("{not json"), [])
+        self.assertEqual(self._read('{"sections": 5}'), [])
 
 
 if __name__ == "__main__":
